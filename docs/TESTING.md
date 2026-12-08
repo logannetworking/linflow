@@ -82,4 +82,5 @@ See `dist/linflowd.service` (user unit). `cargo install --path crates/linflowd` 
 
 ## Tested live (2026-12-08, macOS peer, Bolt receiver, KDE Plasma 6 Wayland)
 Key check, add, session and reconnect (restart and peer reset), cached-key start, crossings both
-ways, keyboard follow both ways (keyboard slot reported by us), require Ctrl, removal.
+ways, keyboard follow both ways (keyboard slot reported by us), require Ctrl, removal, re-add
+(only with "add a computer" open), keyboard link re-enabled after re-add.
