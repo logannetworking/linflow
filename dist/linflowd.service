@@ -19,7 +19,12 @@ Environment=RUST_LOG=info
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths=%h/.local/state/linflow %t
+# User units: StateDirectory = ~/.local/state/linflow, RuntimeDirectory = $XDG_RUNTIME_DIR/linflow
+# (created by systemd and writable despite ProtectSystem=strict).
+StateDirectory=linflow
+StateDirectoryMode=0700
+RuntimeDirectory=linflow
+RuntimeDirectoryMode=0700
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]

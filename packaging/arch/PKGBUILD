@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Arch / CachyOS package for linflow, built from git.
+# Local build from this checkout:  cd packaging/arch && makepkg -si
+# Before publishing to the AUR: point source= at the public repository and set url=.
+
+pkgname=linflow-git
+pkgver=r0
+pkgrel=1
+pkgdesc="Unofficial clean-room Linux client for Logitech Flow (mouse/keyboard handoff between computers)"
+arch=(x86_64 aarch64)
+url="https://example.invalid/linflow" # TODO: public repository URL
+license=(GPL-3.0-or-later)
+depends=(gcc-libs glibc)
+makedepends=(cargo git)
+optdepends=(
+  'plasma-workspace: KDE Plasma desktop backend (edge detection and cursor placement)'
+  'ufw: firewall profile installed to /etc/ufw/applications.d/linflow'
+  'firewalld: firewall service installed as "linflow"'
+)
+provides=(linflow)
+conflicts=(linflow)
+backup=(etc/ufw/applications.d/linflow)
+install=linflow.install
+# TODO: replace with the public repository, e.g. git+https://…/linflow.git
+source=("linflow::git+file://$(realpath "$startdir/../..")")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd linflow
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p linflowd
+}
+
+check() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd linflow
+  install -Dm755 target/release/linflowd "$pkgdir/usr/bin/linflowd"
+
+  install -Dm644 dist/linflowd.service "$pkgdir/usr/lib/systemd/user/linflowd.service"
+  sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/linflowd run|' \
+    "$pkgdir/usr/lib/systemd/user/linflowd.service"
+
+  install -Dm644 dist/70-linflow.rules "$pkgdir/usr/lib/udev/rules.d/70-linflow.rules"
+  install -Dm644 dist/ufw-linflow "$pkgdir/etc/ufw/applications.d/linflow"
+  install -Dm644 dist/firewalld-linflow.xml "$pkgdir/usr/lib/firewalld/services/linflow.xml"
+
+  install -Dm644 dist/config.example.toml "$pkgdir/usr/share/doc/linflow/config.example.toml"
+  install -Dm644 docs/TESTING.md "$pkgdir/usr/share/doc/linflow/TESTING.md"
+}

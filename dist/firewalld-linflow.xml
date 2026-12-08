@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<service>
+  <short>linflow</short>
+  <description>Flow-compatible mouse and keyboard handoff: UDP discovery (59870 broadcast, 59871 unicast) and TCP sessions (59869).</description>
+  <port protocol="tcp" port="59869"/>
+  <port protocol="udp" port="59870-59871"/>
+</service>

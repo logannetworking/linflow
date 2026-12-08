@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# linflow device access for the user logged in at the seat (systemd-logind "uaccess"), so no
+# group membership is needed. Must sort before 73-seat-late.rules.
+
+# HID++ to Logitech receivers and devices (hidraw), USB and Bluetooth.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"
+
+# Edge detection and Ctrl state: input events of Logitech devices only.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="046d", TAG+="uaccess"
+
+# Cursor placement through a virtual pointer.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
