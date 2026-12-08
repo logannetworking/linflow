@@ -1,0 +1,779 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Lifecycle core (spec ch. 4 receiver rules, ch. 8): pure and synchronous. Inputs are
+//! decoded packets and session events with an injected clock; outputs are [`Action`]s that the
+//! I/O layer executes. No sockets, no HID++ here.
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::{Duration, Instant};
+
+use linflow_proto::arrangement::{Arrangement, Located, REMOVED_HOST_ID};
+use linflow_proto::device_key::DeviceIdentity;
+use linflow_proto::message::Message;
+use linflow_proto::packets::{
+    Announce, Beacon, DiscoveryPacket, InitiateDiscovery, PORT_DISCOVERY_BROADCAST,
+    PORT_DISCOVERY_UNICAST, PORT_SESSION, Ping,
+};
+use tracing::{info, warn};
+
+use crate::config::{AddTrigger, Config};
+use crate::state::{PeerRecord, State};
+
+/// Something the I/O layer must do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Seal `payload` under the device key and send it to `to`.
+    Udp { to: SocketAddrV4, payload: Vec<u8> },
+    /// Seal and send to every directed broadcast address at `port`.
+    Broadcast { port: u16, payload: Vec<u8> },
+    /// Open a session to this peer.
+    Dial { host: String, addr: Ipv4Addr },
+    /// Close the session with this peer.
+    Close { host: String },
+    /// Send this arrangement to the peer (DeviceData-wrapped).
+    PushSettings {
+        host: String,
+        arrangement: Arrangement,
+    },
+    /// The arrangement changed: flow control must re-derive edges.
+    ArrangementChanged,
+    /// Write `state` to disk.
+    Persist,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Sess {
+    started: Option<Instant>,
+    established: bool,
+    device_connected: bool,
+    settings_seen: u32,
+    present: bool,
+    pushed: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Backoff {
+    delay: Duration,
+    not_before: Instant,
+}
+
+/// Lifecycle state machine.
+#[derive(Debug)]
+pub struct Core {
+    pub cfg: Config,
+    pub state: State,
+    pub host_id: String,
+    pub own_slot: Option<u8>,
+    pub device: DeviceIdentity,
+    sessions: HashMap<String, Sess>,
+    backoff: HashMap<String, Backoff>,
+    last_seen: HashMap<String, Instant>,
+    last_initiate: Option<Instant>,
+}
+
+/// Validate a host id for our own use (§5.6.1a, §1.2).
+pub fn valid_own_host_id(h: &str) -> bool {
+    !h.is_empty() && h != REMOVED_HOST_ID && h.len() <= 63
+}
+
+impl Core {
+    pub fn new(cfg: Config, state: State, host_id: String, device: DeviceIdentity) -> Self {
+        Self {
+            own_slot: cfg.own_slot.or(state.own_slot),
+            cfg,
+            state,
+            host_id,
+            device,
+            sessions: HashMap::new(),
+            backoff: HashMap::new(),
+            last_seen: HashMap::new(),
+            last_initiate: None,
+        }
+    }
+
+    pub fn configured(&self) -> bool {
+        self.state.configured()
+    }
+
+    /// Own slot from a successful device read (§7.5.1 step 2). Returns actions if it changed.
+    pub fn set_own_slot_from_device(&mut self, slot: u8) -> Vec<Action> {
+        if self.cfg.own_slot.is_some() {
+            return vec![];
+        }
+        let changed = self.own_slot != Some(slot);
+        self.own_slot = Some(slot);
+        if self.state.own_slot != Some(slot) {
+            if let Some(old) = self.state.own_slot {
+                warn!(old, new = slot, "own slot changed; re-announcing (§6.10)");
+            }
+            self.state.own_slot = Some(slot);
+            let mut a = vec![Action::Persist];
+            if changed {
+                // Re-assert in each live session's next push.
+                for s in self.sessions.values_mut() {
+                    s.pushed = false;
+                }
+                a.push(Action::ArrangementChanged);
+            }
+            return a;
+        }
+        vec![]
+    }
+
+    fn own_channel(&self) -> Option<u32> {
+        self.own_slot.map(u32::from)
+    }
+
+    fn announce(&self, flag: u8, port: u16) -> Option<Announce> {
+        Some(Announce {
+            device: self.device,
+            channel: self.own_channel()?,
+            host_id: self.host_id.clone(),
+            flag,
+            port,
+        })
+    }
+
+    // ------------------------------------------------------------ discovery (ch. 4)
+
+    /// A decrypted discovery datagram from `from`, received on local port `local_port`.
+    pub fn on_discovery(
+        &mut self,
+        from: SocketAddrV4,
+        local_port: u16,
+        pkt: &DiscoveryPacket,
+        now: Instant,
+        unix: u64,
+    ) -> Vec<Action> {
+        let Some(own) = self.own_channel() else {
+            return vec![]; // own slot unknown: send nothing at all (§7.5.1 case 4)
+        };
+        let Some(device) = pkt.device() else {
+            return vec![]; // unknown type: ignored
+        };
+        if device != self.device {
+            return vec![]; // §4.5 step 3
+        }
+        if pkt.channel() == Some(own) {
+            return vec![]; // own looped-back broadcast or same-slot sender (§4.4 rule 4)
+        }
+        let ip = *from.ip();
+        match pkt {
+            DiscoveryPacket::Initiate(i) => {
+                // Answer with a unicast Beacon to the port it arrived on (§4.4 step 2, §8.3).
+                let Some(a) = self.announce(i.flag, local_port) else {
+                    return vec![];
+                };
+                vec![Action::Udp {
+                    to: SocketAddrV4::new(ip, local_port),
+                    payload: Beacon(a).to_bytes(),
+                }]
+            }
+            DiscoveryPacket::Beacon(Beacon(b)) => {
+                if b.channel > 2 {
+                    return vec![];
+                }
+                // Ping to Beacon.port (§4.4 step 3). A port that is not a discovery port is
+                // tolerated by falling back to the unicast port [INFERRED].
+                let port = if b.port == PORT_DISCOVERY_BROADCAST || b.port == PORT_DISCOVERY_UNICAST
+                {
+                    b.port
+                } else {
+                    PORT_DISCOVERY_UNICAST
+                };
+                let mut out = vec![];
+                if let Some(a) = self.announce(b.flag, PORT_SESSION) {
+                    out.push(Action::Udp {
+                        to: SocketAddrV4::new(ip, port),
+                        payload: Ping(a).to_bytes(),
+                    });
+                }
+                out.extend(self.peer_seen(&b.host_id, b.channel, ip, now));
+                out
+            }
+            DiscoveryPacket::Ping(Ping(p)) => {
+                if p.channel > 2 {
+                    return vec![];
+                }
+                if self.state.peers.contains_key(&p.host_id) {
+                    return self.peer_seen(&p.host_id, p.channel, ip, now);
+                }
+                self.maybe_add(p, ip, now, unix)
+            }
+            DiscoveryPacket::Unknown { .. } => vec![],
+        }
+    }
+
+    /// Add trigger (§8.4 step 5).
+    fn maybe_add(&mut self, p: &Announce, ip: Ipv4Addr, now: Instant, unix: u64) -> Vec<Action> {
+        let trigger = match self.cfg.discovery.add_trigger {
+            AddTrigger::Flag1 => p.flag == 1,
+            AddTrigger::AnyPing => true,
+        };
+        if !trigger || p.host_id == self.host_id || !valid_peer_host_id(&p.host_id) {
+            return vec![];
+        }
+        info!(peer = %p.host_id, slot = p.channel, %ip, "add trigger: provisional peer");
+        self.state.peers.insert(
+            p.host_id.clone(),
+            PeerRecord {
+                devid: p.device.devid,
+                serial: p.device.serial,
+                slot: p.channel,
+                last_ip: Some(ip.to_string()),
+                provisional: true,
+                provisional_since: unix,
+                provisional_sessions: 0,
+                seen_self: false,
+            },
+        );
+        let mut out = vec![Action::Persist];
+        if self.cfg.discovery.ping_owner_on_add {
+            if let Some(a) = self.announce(1, PORT_SESSION) {
+                out.push(Action::Udp {
+                    to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
+                    payload: Ping(a).to_bytes(),
+                });
+            }
+        }
+        // Start broadcasting now (CONFIGURED), so round 2 runs promptly.
+        self.last_initiate = None;
+        out.extend(self.peer_seen(&p.host_id, p.channel, ip, now));
+        out
+    }
+
+    /// A discovery datagram from a peer in our table: record it, maybe dial (§8.5).
+    fn peer_seen(&mut self, host: &str, slot: u32, ip: Ipv4Addr, now: Instant) -> Vec<Action> {
+        let Some(peer) = self.state.peers.get_mut(host) else {
+            return vec![];
+        };
+        let mut out = vec![];
+        self.last_seen.insert(host.to_owned(), now);
+        let ip_s = ip.to_string();
+        if peer.last_ip.as_deref() != Some(ip_s.as_str()) || peer.slot != slot {
+            peer.last_ip = Some(ip_s);
+            peer.slot = slot;
+            out.push(Action::Persist);
+        }
+        if self.sessions.contains_key(host) {
+            return out; // one session (or dial) per peer
+        }
+        if self.backoff.get(host).is_some_and(|b| now < b.not_before) {
+            return out;
+        }
+        self.sessions.insert(
+            host.to_owned(),
+            Sess {
+                started: Some(now),
+                ..Default::default()
+            },
+        );
+        out.push(Action::Dial {
+            host: host.to_owned(),
+            addr: ip,
+        });
+        out
+    }
+
+    /// Periodic work: InitiateDiscovery while configured (§8.3), provisional expiry (§8.4).
+    pub fn on_tick(&mut self, now: Instant, unix: u64) -> Vec<Action> {
+        let mut out = self.expire_provisional(unix);
+        if !self.configured() || self.own_slot.is_none() {
+            return out;
+        }
+        let period = Duration::from_millis(self.cfg.discovery.period_ms);
+        if self
+            .last_initiate
+            .is_some_and(|t| now.duration_since(t) < period)
+        {
+            return out;
+        }
+        self.last_initiate = Some(now);
+        let Some(channel) = self.own_channel() else {
+            return out;
+        };
+        let payload = InitiateDiscovery {
+            device: self.device,
+            channel,
+            flag: self.cfg.discovery.initiate_flag,
+        }
+        .to_bytes();
+        out.push(Action::Broadcast {
+            port: PORT_DISCOVERY_BROADCAST,
+            payload: payload.clone(),
+        });
+        let mut targets: Vec<Ipv4Addr> = self
+            .state
+            .peers
+            .values()
+            .filter_map(|p| p.last_ip.as_deref()?.parse().ok())
+            .collect();
+        targets.extend(self.cfg.network.unicast_targets.iter().copied());
+        targets.sort();
+        targets.dedup();
+        for ip in targets {
+            out.push(Action::Udp {
+                to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
+                payload: payload.clone(),
+            });
+        }
+        out
+    }
+
+    fn expire_provisional(&mut self, unix: u64) -> Vec<Action> {
+        let expired: Vec<String> = self
+            .state
+            .peers
+            .iter()
+            .filter(|(_, p)| {
+                p.provisional
+                    && (unix.saturating_sub(p.provisional_since) > 300
+                        || p.provisional_sessions >= 3)
+            })
+            .map(|(h, _)| h.clone())
+            .collect();
+        let mut out = vec![];
+        for h in expired {
+            warn!(peer = %h, "provisional peer never listed us; dropping (§8.4 step 7)");
+            out.extend(self.forget_peer(&h));
+        }
+        out
+    }
+
+    fn forget_peer(&mut self, host: &str) -> Vec<Action> {
+        self.state.peers.remove(host);
+        self.backoff.remove(host);
+        let mut out = vec![Action::Persist];
+        if self.sessions.contains_key(host) {
+            out.push(Action::Close {
+                host: host.to_owned(),
+            });
+        }
+        if !self.configured() {
+            info!("no peers left: UNCONFIGURED, going silent");
+        }
+        out
+    }
+
+    // ------------------------------------------------------------ sessions (ch. 3, 5, 8)
+
+    pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) {
+        if peer_host_id != host {
+            warn!(%host, %peer_host_id, "ServerHello host_id differs from discovery host_id");
+        }
+        if let Some(s) = self.sessions.get_mut(host) {
+            s.established = true;
+        }
+    }
+
+    pub fn on_device_connected(&mut self, host: &str) {
+        if let Some(s) = self.sessions.get_mut(host) {
+            s.device_connected = true;
+        }
+    }
+
+    /// Session ended (or dial failed). Rate-limits redials (§8.7).
+    pub fn on_session_down(&mut self, host: &str, now: Instant) {
+        let sess = self.sessions.remove(host);
+        let lasted = sess
+            .as_ref()
+            .and_then(|s| s.started)
+            .map(|t| now.duration_since(t))
+            .unwrap_or_default();
+        let min = Duration::from_millis(self.cfg.session.backoff_min_ms);
+        let max = Duration::from_millis(self.cfg.session.backoff_max_ms);
+        let reset = Duration::from_millis(self.cfg.session.backoff_reset_ms);
+        let delay = if lasted >= reset {
+            min
+        } else {
+            self.backoff
+                .get(host)
+                .map(|b| (b.delay * 2).min(max))
+                .unwrap_or(min)
+        };
+        self.backoff.insert(
+            host.to_owned(),
+            Backoff {
+                delay,
+                not_before: now + delay,
+            },
+        );
+        if let Some(p) = self.state.peers.get_mut(host) {
+            if p.provisional && sess.is_some_and(|s| s.established) {
+                p.provisional_sessions += 1;
+            }
+        }
+    }
+
+    /// Whether flow may cross to `host` (§6.4: live session, device-connect done).
+    /// Whether flow may cross to `host`: a live device-connected session, or a discovery datagram
+    /// within the presence window (§6.4 recommendation; without a session the switch still works
+    /// but no InitiateFlow can be sent).
+    pub fn peer_present(&self, host: &str, now: Instant) -> bool {
+        self.sessions
+            .get(host)
+            .is_some_and(|s| s.established && s.device_connected)
+            || self.peer_recently_seen(host, now)
+    }
+
+    /// Whether a discovery datagram arrived recently.
+    pub fn peer_recently_seen(&self, host: &str, now: Instant) -> bool {
+        self.last_seen.get(host).is_some_and(|t| {
+            now.duration_since(*t) <= Duration::from_millis(self.cfg.discovery.presence_ms)
+        })
+    }
+
+    /// A SettingsPacket from `host` (§5.6.3, §5.6.4, §8.4 step 7, §8.8).
+    pub fn on_settings(&mut self, host: &str, a: &Arrangement) -> Vec<Action> {
+        if a.device != self.device {
+            warn!(peer = %host, "SettingsPacket for a different device; ignored");
+            return vec![];
+        }
+        let removal_offline = self.cfg.discovery.removal_while_offline;
+        let Some(sess) = self.sessions.get_mut(host) else {
+            return vec![];
+        };
+        let first = sess.settings_seen == 0;
+        sess.settings_seen += 1;
+        let mut out = vec![Action::ArrangementChanged, Action::Persist];
+        self.state.set_arrangement(a);
+
+        let dups = a.duplicate_channels();
+        if !dups.is_empty() {
+            warn!(
+                ?dups,
+                "arrangement has duplicate slots; owner will flap sessions (§6.10, §8.9)"
+            );
+        }
+        let me = a.locate(&self.host_id);
+        if let Located::Conflict(_) = me {
+            warn!("our host id appears twice in the arrangement; not pushing (§5.6.1a)");
+        }
+        if me.index().is_some() {
+            sess.present = true;
+            let need_push = !sess.pushed;
+            sess.pushed = true;
+            if let Some(p) = self.state.peers.get_mut(host) {
+                if p.provisional {
+                    info!(peer = %host, "listed in arrangement: peer is no longer provisional");
+                }
+                p.provisional = false;
+                p.seen_self = true;
+                if let Some(i) = a.locate(host).index() {
+                    p.slot = a.slots[i].channel;
+                }
+            }
+            if need_push {
+                if let Some(own) = self.own_channel() {
+                    if let Some(c) =
+                        a.correction(&self.host_id, own, !self.cfg.policy.allow_sharing)
+                    {
+                        info!(
+                            counter = c.counter,
+                            "pushing corrected arrangement (§5.6.4)"
+                        );
+                        self.state.set_arrangement(&c);
+                        out.push(Action::PushSettings {
+                            host: host.to_owned(),
+                            arrangement: c,
+                        });
+                    }
+                }
+            }
+            return out;
+        }
+        // Absent.
+        let was_present = sess.present;
+        let seen_before = self
+            .state
+            .peers
+            .get(host)
+            .is_some_and(|p| p.seen_self && !p.provisional);
+        if was_present || (first && removal_offline && seen_before) {
+            info!(peer = %host, "removed from the arrangement (§8.8)");
+            out.extend(self.forget_peer(host));
+        }
+        out
+    }
+}
+
+fn valid_peer_host_id(h: &str) -> bool {
+    !h.is_empty() && h != REMOVED_HOST_ID && h.len() <= 255
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use linflow_proto::message::Message;
+
+    const DEV: DeviceIdentity = DeviceIdentity {
+        devid: 0x0002_1234,
+        serial: 0xDEAD_BEEF,
+    };
+    const OWNER_IP: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 10);
+
+    fn core() -> Core {
+        let mut c = Core::new(Config::default(), State::default(), "hostL".into(), DEV);
+        c.own_slot = Some(0);
+        c
+    }
+
+    fn ann(host: &str, channel: u32, flag: u8, port: u16) -> Announce {
+        Announce {
+            device: DEV,
+            channel,
+            host_id: host.into(),
+            flag,
+            port,
+        }
+    }
+
+    fn from(port: u16) -> SocketAddrV4 {
+        SocketAddrV4::new(OWNER_IP, port)
+    }
+
+    fn settings(body_key: &str) -> Arrangement {
+        Arrangement::decode_body_bytes(&linflow_testvectors::bytes(&["ch8_lifecycle", body_key]))
+            .unwrap()
+    }
+
+    #[test]
+    fn silent_without_own_slot() {
+        let mut c = core();
+        c.own_slot = None;
+        let p = DiscoveryPacket::Initiate(InitiateDiscovery {
+            device: DEV,
+            channel: 1,
+            flag: 1,
+        });
+        assert!(
+            c.on_discovery(from(50000), 59870, &p, Instant::now(), 0)
+                .is_empty()
+        );
+        assert!(c.on_tick(Instant::now(), 0).is_empty());
+    }
+
+    #[test]
+    fn unconfigured_answers_initiate_with_beacon_on_arrival_port() {
+        let mut c = core();
+        for port in [PORT_DISCOVERY_BROADCAST, PORT_DISCOVERY_UNICAST] {
+            let p = DiscoveryPacket::Initiate(InitiateDiscovery {
+                device: DEV,
+                channel: 1,
+                flag: 1,
+            });
+            let a = c.on_discovery(from(51000), port, &p, Instant::now(), 0);
+            let expected = Beacon(ann("hostL", 0, 1, port)).to_bytes();
+            assert_eq!(
+                a,
+                vec![Action::Udp {
+                    to: SocketAddrV4::new(OWNER_IP, port),
+                    payload: expected
+                }]
+            );
+        }
+        // No unsolicited traffic while unconfigured.
+        assert!(c.on_tick(Instant::now(), 0).is_empty());
+    }
+
+    #[test]
+    fn ignores_own_channel_and_foreign_device() {
+        let mut c = core();
+        let own = DiscoveryPacket::Initiate(InitiateDiscovery {
+            device: DEV,
+            channel: 0,
+            flag: 1,
+        });
+        assert!(
+            c.on_discovery(from(1), 59870, &own, Instant::now(), 0)
+                .is_empty()
+        );
+        let other = DiscoveryPacket::Initiate(InitiateDiscovery {
+            device: DeviceIdentity {
+                devid: 1,
+                serial: 2,
+            },
+            channel: 1,
+            flag: 1,
+        });
+        assert!(
+            c.on_discovery(from(1), 59870, &other, Instant::now(), 0)
+                .is_empty()
+        );
+        let bad_channel = DiscoveryPacket::Beacon(Beacon(ann("hostA", 3, 0, 59870)));
+        assert!(
+            c.on_discovery(from(1), 59870, &bad_channel, Instant::now(), 0)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn beacon_answered_with_ping_copying_flag() {
+        let mut c = core();
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 1, PORT_DISCOVERY_UNICAST)));
+        let a = c.on_discovery(from(5), 59871, &b, Instant::now(), 0);
+        assert_eq!(
+            a,
+            vec![Action::Udp {
+                to: SocketAddrV4::new(OWNER_IP, PORT_DISCOVERY_UNICAST),
+                payload: Ping(ann("hostL", 0, 1, PORT_SESSION)).to_bytes()
+            }]
+        );
+        // A Beacon alone never adds a peer and never dials.
+        assert!(!c.configured());
+    }
+
+    #[test]
+    fn add_flow_flag1_ping_then_dial_and_broadcast() {
+        let mut c = core();
+        let now = Instant::now();
+        // flag-0 ping from unknown host: no add (strict trigger).
+        let p0 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 0, PORT_SESSION)));
+        assert!(c.on_discovery(from(5), 59870, &p0, now, 100).is_empty());
+        assert!(!c.configured());
+        // flag-1 ping: add, ping back, dial.
+        let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
+        let a = c.on_discovery(from(5), 59870, &p1, now, 100);
+        assert!(a.contains(&Action::Persist));
+        assert!(a.contains(&Action::Dial {
+            host: "hostA".into(),
+            addr: OWNER_IP
+        }));
+        assert!(
+            a.iter().any(
+                |x| matches!(x, Action::Udp { to, .. } if to.port() == PORT_DISCOVERY_UNICAST)
+            )
+        );
+        assert!(c.state.peers["hostA"].provisional);
+        assert_eq!(c.state.peers["hostA"].slot, 1);
+        // Now configured: periodic InitiateDiscovery (broadcast + unicast to the peer).
+        let t = c.on_tick(now, 100);
+        assert!(
+            t.iter()
+                .any(|x| matches!(x, Action::Broadcast { port: 59870, .. }))
+        );
+        assert!(t.iter().any(
+            |x| matches!(x, Action::Udp { to, .. } if *to == SocketAddrV4::new(OWNER_IP, 59871))
+        ));
+        // Not again before the period.
+        assert!(c.on_tick(now + Duration::from_millis(100), 100).is_empty());
+    }
+
+    #[test]
+    fn any_ping_mode_and_own_host_rejected() {
+        let mut c = core();
+        c.cfg.discovery.add_trigger = AddTrigger::AnyPing;
+        let p = DiscoveryPacket::Ping(Ping(ann("hostL", 1, 1, PORT_SESSION)));
+        assert!(
+            c.on_discovery(from(5), 59870, &p, Instant::now(), 0)
+                .is_empty()
+        );
+        let p = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 0, PORT_SESSION)));
+        assert!(
+            !c.on_discovery(from(5), 59870, &p, Instant::now(), 0)
+                .is_empty()
+        );
+        assert!(c.configured());
+    }
+
+    fn added_and_connected() -> (Core, Instant) {
+        let mut c = core();
+        let now = Instant::now();
+        let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
+        c.on_discovery(from(5), 59870, &p1, now, 0);
+        c.on_session_up("hostA", "hostA");
+        c.on_device_connected("hostA");
+        (c, now)
+    }
+
+    #[test]
+    fn one_session_per_peer_and_backoff() {
+        let (mut c, now) = added_and_connected();
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 0, 59870)));
+        let a = c.on_discovery(from(5), 59870, &b, now, 0);
+        assert!(!a.iter().any(|x| matches!(x, Action::Dial { .. })));
+        c.on_session_down("hostA", now + Duration::from_secs(1));
+        let t1 = now + Duration::from_millis(1500);
+        assert!(
+            !c.on_discovery(from(5), 59870, &b, t1, 0)
+                .iter()
+                .any(|x| matches!(x, Action::Dial { .. }))
+        );
+        let t2 = now + Duration::from_millis(3100);
+        assert!(
+            c.on_discovery(from(5), 59870, &b, t2, 0)
+                .iter()
+                .any(|x| matches!(x, Action::Dial { .. }))
+        );
+        // Short session again → doubled backoff (4 s).
+        c.on_session_down("hostA", t2 + Duration::from_secs(1));
+        let t3 = t2 + Duration::from_millis(4500);
+        assert!(
+            !c.on_discovery(from(5), 59870, &b, t3, 0)
+                .iter()
+                .any(|x| matches!(x, Action::Dial { .. }))
+        );
+    }
+
+    #[test]
+    fn presence_then_push_then_removal() {
+        let (mut c, _) = added_and_connected();
+        let mut present = settings("present");
+        // Owner recorded a wrong channel for us: we push a correction once.
+        present.slots[0].channel = 2;
+        let a = c.on_settings("hostA", &present);
+        let pushed = a.iter().find_map(|x| match x {
+            Action::PushSettings { arrangement, .. } => Some(arrangement.clone()),
+            _ => None,
+        });
+        let pushed = pushed.unwrap();
+        assert_eq!(pushed.slots[0].channel, 0);
+        assert_eq!(pushed.counter, present.counter + 1);
+        assert!(!c.state.peers["hostA"].provisional);
+        assert!(c.state.peers["hostA"].seen_self);
+        // Second arrangement in the same session: no second push.
+        let a = c.on_settings("hostA", &present);
+        assert!(!a.iter().any(|x| matches!(x, Action::PushSettings { .. })));
+        // Removed form: peer forgotten, session closed, unconfigured.
+        let a = c.on_settings("hostA", &settings("removed"));
+        assert!(a.contains(&Action::Close {
+            host: "hostA".into()
+        }));
+        assert!(!c.configured());
+        assert!(c.on_tick(Instant::now(), 0).is_empty());
+    }
+
+    #[test]
+    fn absent_in_first_settings_is_not_removal() {
+        let (mut c, _) = added_and_connected();
+        let a = c.on_settings("hostA", &settings("removed"));
+        assert!(!a.iter().any(|x| matches!(x, Action::Close { .. })));
+        assert!(c.configured());
+    }
+
+    #[test]
+    fn provisional_expiry() {
+        let (mut c, now) = added_and_connected();
+        assert!(
+            c.on_tick(now, 200)
+                .iter()
+                .all(|a| !matches!(a, Action::Close { .. }))
+        );
+        let a = c.on_tick(now, 400);
+        assert!(a.contains(&Action::Close {
+            host: "hostA".into()
+        }));
+        assert!(!c.configured());
+    }
+
+    #[test]
+    fn own_slot_change_persists_and_rearms_push() {
+        let mut c = core();
+        c.own_slot = None;
+        c.state.own_slot = Some(1);
+        assert!(c.set_own_slot_from_device(0).contains(&Action::Persist));
+        assert_eq!(c.state.own_slot, Some(0));
+        assert!(c.set_own_slot_from_device(0).is_empty());
+    }
+}

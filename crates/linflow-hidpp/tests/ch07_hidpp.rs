@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+//! spec ch. 7: HID++ requests, response parsing, and the 0x0021 fn 2 prohibition.
+
+use linflow_hidpp::call::{
+    Call, FEATURE_CHANGE_HOST, FEATURE_CRYPTO_IDENTIFIER, FEATURE_FIRMWARE_INFO,
+    FEATURE_HOSTS_INFO, FEATURE_ROOT, build_request, check_allowed,
+};
+use linflow_hidpp::device::{Device, FirmwareInfo, HidppError};
+use linflow_hidpp::transport::MockTransport;
+use linflow_testvectors as tv;
+
+/// spec §7.0. This test must never be removed or weakened.
+#[test]
+fn sec_7_0_crypto_identifier_fn2_and_above_forbidden() {
+    for function in 2..=15u8 {
+        assert!(
+            check_allowed(FEATURE_CRYPTO_IDENTIFIER, function).is_err(),
+            "0x0021 fn {function} must be rejected"
+        );
+    }
+    assert!(check_allowed(FEATURE_CRYPTO_IDENTIFIER, 0).is_ok());
+    assert!(check_allowed(FEATURE_CRYPTO_IDENTIFIER, 1).is_ok());
+}
+
+/// No `Call` variant can produce a 0x0021 request other than fn 0/1, and every request the
+/// crate can build passes the allow-list.
+#[test]
+fn sec_7_0_every_call_variant_is_allowed_and_never_fn2() {
+    let calls = [
+        Call::RootGetFeature { feature: 0x0021 },
+        Call::RootPing,
+        Call::FirmwareInfo,
+        Call::CryptoIdentifierRead { second_half: false },
+        Call::CryptoIdentifierRead { second_half: true },
+        Call::ChangeHostGetInfo,
+        Call::ChangeHostSetCurrent { host_index: 1 },
+        Call::HostsGetFeatureInfos,
+        Call::HostsGetHostInfo { host_index: 0 },
+        Call::HostsGetFriendlyName {
+            host_index: 0,
+            offset: 0,
+        },
+        Call::HostsSetFriendlyName {
+            host_index: 0,
+            offset: 0,
+            chunk: b"x".to_vec(),
+        },
+        Call::HostsGetOsVersion { host_index: 0 },
+        Call::HostsSetOsVersion { record: [0; 7] },
+    ];
+    for c in calls {
+        let (feature, function, _) = c.parts();
+        assert!(check_allowed(feature, function).is_ok(), "{c:?}");
+        if feature == FEATURE_CRYPTO_IDENTIFIER {
+            assert!(function < 2);
+        }
+        let req = build_request(&c, 1, 6).unwrap();
+        // Function nibble in byte 3.
+        assert_eq!(req[3] >> 4, function);
+    }
+}
+
+/// Exhaustive: nothing outside the documented table is allowed.
+#[test]
+fn sec_7_8_allow_list_exact() {
+    let allowed: &[(u16, &[u8])] = &[
+        (FEATURE_ROOT, &[0, 1]),
+        (FEATURE_FIRMWARE_INFO, &[0]),
+        (FEATURE_CRYPTO_IDENTIFIER, &[0, 1]),
+        (FEATURE_CHANGE_HOST, &[0, 1]),
+        (FEATURE_HOSTS_INFO, &[0, 1, 3, 4, 7, 8]),
+    ];
+    for feature in [
+        0x0000u16, 0x0001, 0x0003, 0x0005, 0x0021, 0x1814, 0x1815, 0x2201, 0xFFFF,
+    ] {
+        for function in 0..=15u8 {
+            let expect = allowed
+                .iter()
+                .any(|(f, fns)| *f == feature && fns.contains(&function));
+            assert_eq!(
+                check_allowed(feature, function).is_ok(),
+                expect,
+                "{feature:#06x} fn {function}"
+            );
+        }
+    }
+}
+
+fn hex(path: &[&str]) -> Vec<u8> {
+    tv::bytes(path)
+}
+
+#[test]
+fn sec_7_vectors_requests() {
+    let p = |k: &str| hex(&["ch7_hidpp", k]);
+    assert_eq!(
+        build_request(&Call::RootGetFeature { feature: 0x0021 }, 1, 0).unwrap(),
+        p("root_getFeature_0x0021")
+    );
+    let c = |k: &str| hex(&["ch7_hidpp", "crypto_id", k]);
+    assert_eq!(
+        build_request(&Call::CryptoIdentifierRead { second_half: false }, 1, 6).unwrap(),
+        c("fn0_req")
+    );
+    assert_eq!(
+        build_request(&Call::CryptoIdentifierRead { second_half: true }, 1, 6).unwrap(),
+        c("fn1_req")
+    );
+    assert_eq!(
+        build_request(&Call::ChangeHostGetInfo, 1, 0x0a).unwrap(),
+        p("1814_getHostInfo")
+    );
+    assert_eq!(
+        build_request(&Call::ChangeHostSetCurrent { host_index: 1 }, 1, 0x0a).unwrap(),
+        p("1814_setCurrentHost_1")
+    );
+    assert_eq!(
+        build_request(&Call::HostsGetFeatureInfos, 1, 0x0b).unwrap(),
+        p("1815_getFeatureInfos")
+    );
+    assert_eq!(
+        build_request(&Call::HostsGetHostInfo { host_index: 0 }, 1, 0x0b).unwrap(),
+        p("1815_getHostInfo_slot0")
+    );
+    assert_eq!(
+        build_request(
+            &Call::HostsGetFriendlyName {
+                host_index: 0,
+                offset: 0
+            },
+            1,
+            0x0b
+        )
+        .unwrap(),
+        p("1815_getHostName_slot0_off0")
+    );
+    assert_eq!(
+        build_request(&Call::HostsGetOsVersion { host_index: 0 }, 1, 0x0b).unwrap(),
+        p("1815_getHostOSVersion_slot0")
+    );
+    let name = b"hostA-linux-workstation";
+    let chunks = tv::value(&["ch7_hidpp", "1815_setHostName_chunks"])
+        .as_array()
+        .unwrap();
+    for (i, chunk) in name.chunks(14).enumerate() {
+        let req = build_request(
+            &Call::HostsSetFriendlyName {
+                host_index: 0,
+                offset: (i * 14) as u8,
+                chunk: chunk.to_vec(),
+            },
+            1,
+            0x0b,
+        )
+        .unwrap();
+        assert_eq!(req, tv::decode_hex(chunks[i].as_str().unwrap()));
+    }
+    assert_eq!(
+        build_request(
+            &Call::HostsSetOsVersion {
+                record: [0, 3, 6, 0, 12, 0, 3]
+            },
+            1,
+            0x0b
+        )
+        .unwrap(),
+        p("1815_setHostOSVersion_linux_6_12_3")
+    );
+}
+
+#[test]
+fn sec_7_3_firmware_vector() {
+    let payload = hex(&["ch7_hidpp", "firmware", "fw_fn0_payload"]);
+    let fw = FirmwareInfo::parse(&payload).unwrap();
+    assert_eq!(
+        u64::from(fw.unit_id),
+        tv::uint(&["ch7_hidpp", "firmware", "unit_id"])
+    );
+    assert_eq!(
+        u64::from(fw.transport),
+        tv::uint(&["ch7_hidpp", "firmware", "transport"])
+    );
+    assert_eq!(
+        u64::from(fw.wpid()),
+        tv::uint(&["ch7_hidpp", "firmware", "model0"])
+    );
+    let devid = (u32::from(fw.transport) << 16) | u32::from(fw.wpid());
+    assert_eq!(
+        u64::from(devid),
+        tv::uint(&["ch7_hidpp", "firmware", "devid"])
+    );
+    assert_eq!(
+        u64::from(fw.unit_id),
+        tv::uint(&["ch7_hidpp", "firmware", "serial"])
+    );
+}
+
+/// Simulated device: feature table 0x0003→3, 0x0021→6, 0x1814→0x0a, answers the vectors.
+fn sim(req: &[u8]) -> Vec<Vec<u8>> {
+    let mut reply = vec![0u8; 20];
+    reply[0] = 0x11;
+    reply[1] = req[1];
+    reply[2] = req[2];
+    reply[3] = req[3];
+    let set = |r: &mut Vec<u8>, data: &[u8]| r[4..4 + data.len()].copy_from_slice(data);
+    let fv = |k: &[&str]| tv::bytes(k);
+    match (req[2], req[3] >> 4) {
+        (0, 0) => {
+            let idx = match u16::from_be_bytes([req[4], req[5]]) {
+                0x0003 => 3,
+                0x0021 => 6,
+                0x1814 => 0x0a,
+                _ => 0,
+            };
+            set(&mut reply, &[idx, 0, 0]);
+        }
+        (0, 1) => set(&mut reply, &[4, 2, 0]),
+        (3, 0) => set(
+            &mut reply,
+            &fv(&["ch7_hidpp", "firmware", "fw_fn0_payload"]),
+        ),
+        (6, 0) => set(&mut reply, &fv(&["ch7_hidpp", "crypto_id", "fn0_payload"])),
+        (6, 1) => set(&mut reply, &fv(&["ch7_hidpp", "crypto_id", "fn1_payload"])),
+        (0x0a, 0) => set(&mut reply, &[3, 0, 0]),
+        (0x0a, 1) => return vec![], // switch: no reply
+        _ => {
+            return vec![vec![
+                0x11, req[1], 0xff, req[2], req[3], 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ]];
+        }
+    }
+    // A notification first, to check it is skipped.
+    vec![vec![0x10, req[1], 0x41, 0x00, 0, 0, 0], reply]
+}
+
+fn sim_device() -> Device<MockTransport> {
+    Device::new(
+        MockTransport {
+            responder: Some(sim),
+            ..Default::default()
+        },
+        1,
+    )
+}
+
+#[test]
+fn sec_7_4_identifier_read_via_mock() {
+    let mut d = sim_device();
+    let id = d.crypto_identifier().unwrap();
+    assert_eq!(
+        id.to_vec(),
+        tv::bytes(&["ch7_hidpp", "crypto_id", "identifier"])
+    );
+    let fw = d.firmware_info().unwrap();
+    assert_eq!(fw.unit_id, 0xDEAD_BEEF);
+    let hi = d.host_info().unwrap();
+    assert_eq!((hi.nb_hosts, hi.current_host), (3, 0));
+    // Every request written went through the allow-list: no 0x0021 fn >= 2 on the wire.
+    for w in d.mock_written() {
+        if w[2] == 6 {
+            assert!(w[3] >> 4 < 2);
+        }
+    }
+}
+
+#[test]
+fn sec_7_5_2_switch_is_single_write() {
+    let mut d = sim_device();
+    d.prepare_switch().unwrap();
+    let before = d.mock_written().len();
+    d.set_current_host(1).unwrap();
+    let w = &d.mock_written();
+    assert_eq!(w.len(), before + 1);
+    assert_eq!(
+        w.last().unwrap(),
+        &hex(&["ch7_hidpp", "1814_setCurrentHost_1"])
+    );
+}
+
+#[test]
+fn sec_7_5_2_switch_without_prepare_fails_fast() {
+    let mut d = sim_device();
+    assert!(matches!(
+        d.set_current_host(1),
+        Err(HidppError::Unsupported(_))
+    ));
+    assert!(d.mock_written().is_empty());
+}
+
+#[test]
+fn timeout_when_device_silent() {
+    let mut d = Device::new(MockTransport::default(), 1);
+    assert!(matches!(d.ping(), Err(HidppError::Timeout)));
+}
+
+#[test]
+fn unsupported_feature_reported() {
+    let mut d = sim_device();
+    assert!(!d.has_feature(0x1815).unwrap());
+}

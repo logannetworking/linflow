@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# systemd USER unit for linflowd. Install:
+#   install -Dm644 dist/linflowd.service ~/.config/systemd/user/linflowd.service
+#   systemctl --user daemon-reload && systemctl --user enable --now linflowd
+# Needs the graphical session (KWin D-Bus, XDG_RUNTIME_DIR), hidraw access (uaccess ACL) and
+# membership in the `input` group (evdev + uinput) for flow-out and cursor placement.
+
+[Unit]
+Description=linflow (Flow-compatible mouse handoff)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.cargo/bin/linflowd run
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/state/linflow %t
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=graphical-session.target

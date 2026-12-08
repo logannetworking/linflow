@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.85"
+publish = false
+
+[workspace.dependencies]
+linflow-proto = { path = "crates/linflow-proto" }
+linflow-hidpp = { path = "crates/linflow-hidpp" }
+linflow-testvectors = { path = "crates/linflow-testvectors" }
+aes-gcm = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+sha2 = "0.10"
+zeroize = { version = "1", features = ["derive"] }
+subtle = "2"
+getrandom = "0.3"
+thiserror = "2"
+hex = "0.4"
+serde_json = "1"
+rustix = { version = "1", features = ["event"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

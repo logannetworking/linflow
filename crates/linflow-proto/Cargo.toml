@@ -1,0 +1,26 @@
+[package]
+name = "linflow-proto"
+description = "Sans-IO protocol core for linflow (Flow-compatible LAN protocol)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+x25519-dalek.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+linflow-testvectors.workspace = true
+hex.workspace = true
+aes-gcm.workspace = true
+x25519-dalek.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "linflow-hidpp"
+description = "HID++ 2.0 access for linflow, with the 0x0021 safety allow-list"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustix.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+linflow-testvectors.workspace = true
+
+[lints]
+workspace = true

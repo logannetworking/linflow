@@ -1,0 +1,38 @@
+# linflow configuration: copy to ~/.config/linflow/config.toml. Every key is optional.
+# Defaults are the spec's tested values.
+
+# host_id = "mybox"        # default: short hostname, frozen on first run (changing it = new computer)
+# own_slot = 0             # Easy-Switch slot of THIS computer, 0-based; default: read from the device
+
+[device]
+# hidraw = "/dev/hidraw5"
+# device_index = 2
+
+[network]
+# interface = "enp5s0"     # broadcast only on this interface
+# unicast_targets = ["192.168.1.20"]
+
+[discovery]
+# period_ms = 2000
+# initiate_flag = 1
+# add_trigger = "flag1"    # or "any-ping" (weaker; what the reference test client used)
+# ping_owner_on_add = true
+# removal_while_offline = false
+# presence_ms = 10000
+
+[session]
+# heartbeat_ms = 1000
+# device_connect_delay_ms = 1000
+
+[policy]
+# allow_sharing = false    # clipboard / drag-and-drop: OFF unless you opt in
+# keyboard_follow = true
+# flow_out = true
+# write_slot_name = true
+
+[flow]
+# backend = "kde"          # or "none"
+# edge_pressure = 8        # mouse counts pushed into an edge before crossing
+# cooldown_ms = 2500
+# debounce_ms = 1000
+# rearm_px = 40

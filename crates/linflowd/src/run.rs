@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The daemon: wires discovery sockets, sessions, the device thread and the desktop backend to
+//! the pure `Core` (lifecycle) and `Flow` (handoff) state machines.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, bail};
+use linflow_proto::arrangement::Arrangement;
+use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
+use linflow_proto::entropy::OsEntropy;
+use linflow_proto::frame::FrameHeader;
+use linflow_proto::packets::{DiscoveryPacket, InitiateFlow, SetCurrentHost};
+use linflow_proto::session::{
+    DeviceInner, GlobalInner, SessionPacket, open_device_frame, seal_device_frame, wrap_device_data,
+};
+use tokio::sync::mpsc;
+use tracing::{debug, info, warn};
+
+use crate::config::Config;
+use crate::core::{Action, Core, valid_own_host_id};
+use crate::desktop::DesktopEvent;
+use crate::desktop::kde::Kde;
+use crate::device::{DeviceManager, Found, key_for};
+use crate::flow::{EdgeCtx, Flow, FlowAction};
+use crate::keycache;
+use crate::net::{Datagram, Discovery};
+use crate::session::{self, SessCmd, SessEvent, SessionParams};
+use crate::state::State;
+
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Short hostname: the label before the first '.' (§7.6.2).
+pub fn short_hostname() -> Option<String> {
+    let h = std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
+    let h = h.trim().split('.').next()?.to_owned();
+    (!h.is_empty()).then_some(h)
+}
+
+/// Own host id: config override, else persisted, else short hostname, then frozen (§8.9).
+pub fn resolve_host_id(cfg: &Config, state: &mut State) -> anyhow::Result<String> {
+    let id = cfg
+        .host_id
+        .clone()
+        .or_else(|| state.host_id.clone())
+        .or_else(short_hostname)
+        .context("cannot determine a host id; set host_id in config.toml")?;
+    if !valid_own_host_id(&id) {
+        bail!("invalid host id {id:?} (empty, reserved, or longer than 63 bytes)");
+    }
+    if let (Some(old), Some(_)) = (&state.host_id, &cfg.host_id) {
+        if *old != id {
+            warn!(%old, new = %id, "host id changed by config: owners will see a NEW computer (§8.9)");
+        }
+    }
+    state.host_id = Some(id.clone());
+    Ok(id)
+}
+
+/// Wait until the shared device is on this host and its key can be derived.
+pub async fn acquire_device(dm: &DeviceManager, state: &State) -> anyhow::Result<Vec<Found>> {
+    let mut warned = false;
+    loop {
+        let found = dm.scan().await?;
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        if !warned {
+            warned = true;
+            info!(
+                "no Flow device on this host yet; switch the mouse to this computer (Easy-Switch). \
+                 Needed once to read the device key; after that it is cached."
+            );
+            if state.own_slot.is_none() {
+                info!("own slot unknown: staying silent until the device is seen (§7.5.1)");
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// The persisted shared device among the candidates (primary or alternate devid, §7.3).
+fn persisted(found: &[Found], state: &State) -> Option<(usize, Arc<DeviceKey>)> {
+    let id: DeviceIdentity = state.device?.into();
+    found.iter().enumerate().find_map(|(i, f)| {
+        std::iter::once(&f.key)
+            .chain(f.alt_keys.iter())
+            .find(|k| k.identity == id)
+            .map(|k| (i, k.clone()))
+    })
+}
+
+struct Daemon {
+    core: Core,
+    flow: Flow,
+    key: Arc<DeviceKey>,
+    dm: DeviceManager,
+    disc: Discovery,
+    desktop: Option<Kde>,
+    sessions: HashMap<String, mpsc::UnboundedSender<SessCmd>>,
+    sess_tx: mpsc::UnboundedSender<(String, SessEvent)>,
+    nb_hosts: Option<u8>,
+    last_slot_check: Instant,
+    named_slot: bool,
+    rng: OsEntropy,
+    kc_path: PathBuf,
+    state_path: PathBuf,
+}
+
+pub async fn run(cfg: Config) -> anyhow::Result<()> {
+    let state_path = State::path();
+    let mut state = State::load(&state_path)?;
+    let host_id = resolve_host_id(&cfg, &mut state)?;
+    state.save(&state_path)?;
+    info!(%host_id, configured = state.configured(), "linflowd starting");
+
+    let dm = DeviceManager::spawn(cfg.device.clone());
+    let (udp_tx, mut udp_rx) = mpsc::unbounded_channel::<Datagram>();
+    let disc = Discovery::start(cfg.network.interface.clone(), udp_tx)?;
+
+    // Fast path (local policy): saved device + cached key → start without the mouse here.
+    let kc_path = keycache::path();
+    let cached = state.device.and_then(|d| {
+        keycache::load(&kc_path, d.into()).unwrap_or_else(|e| {
+            warn!("key cache unusable: {e:#}");
+            None
+        })
+    });
+    let (dev_tx, mut dev_rx) = mpsc::unbounded_channel::<Found>();
+    let (key, ready) = match cached {
+        Some(k) => {
+            info!(key_id = ?k.key_id, "using cached device key; the mouse need not be on this host");
+            let dm2 = dm.clone();
+            let st = state.clone();
+            tokio::spawn(async move {
+                // Bind the device for switching / slot reads once it shows up.
+                loop {
+                    if let Ok(found) = dm2.scan().await {
+                        if let Some((i, _)) = persisted(&found, &st) {
+                            if let Some(f) = found.into_iter().nth(i) {
+                                let _ = dev_tx.send(f);
+                            }
+                            return;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            });
+            (Arc::new(k), None)
+        }
+        None => {
+            let (found, idx, key) = select_device(&dm, &state, &mut udp_rx).await?;
+            let f = found
+                .into_iter()
+                .nth(idx)
+                .context("selected device vanished")?;
+            (key, Some(f))
+        }
+    };
+    state.device = Some(key.identity.into());
+    let wpid = (key.identity.devid & 0xFFFF) as u16;
+
+    let core = Core::new(cfg.clone(), state, host_id, key.identity);
+    core.state.save(&state_path)?;
+
+    let (desk_tx, mut desk_rx) = mpsc::unbounded_channel();
+    let desktop = match cfg.flow.backend.as_str() {
+        "kde" => match Kde::start(cfg.flow.clone(), wpid, desk_tx).await {
+            Ok(k) => Some(k),
+            Err(e) => {
+                warn!("desktop backend unavailable, flow-out and cursor placement disabled: {e:#}");
+                None
+            }
+        },
+        _ => None,
+    };
+
+    let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
+    let mut d = Daemon {
+        flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
+        core,
+        key,
+        dm,
+        disc,
+        desktop,
+        sessions: HashMap::new(),
+        sess_tx,
+        nb_hosts: None,
+        last_slot_check: Instant::now(),
+        named_slot: false,
+        rng: OsEntropy,
+        kc_path,
+        state_path: state_path.clone(),
+    };
+    if let Some(f) = ready {
+        d.on_device_ready(f).await?;
+    }
+
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    loop {
+        tokio::select! {
+            Some(dg) = udp_rx.recv() => d.on_datagram(dg).await,
+            Some((host, ev)) = sess_rx.recv() => d.on_session_event(&host, ev).await,
+            Some(ev) = desk_rx.recv() => d.on_desktop(ev).await,
+            Some(f) = dev_rx.recv() => {
+                if let Err(e) = d.on_device_ready(f).await {
+                    warn!("device bind failed: {e:#}");
+                }
+            }
+            _ = tick.tick() => {
+                let acts = d.core.on_tick(Instant::now(), unix_now());
+                d.exec(acts).await;
+            }
+            _ = tokio::signal::ctrl_c() => break,
+            _ = sigterm.recv() => break,
+        }
+    }
+    info!("shutting down");
+    for tx in d.sessions.values() {
+        let _ = tx.send(SessCmd::Close);
+    }
+    if let Some(k) = &d.desktop {
+        k.stop().await;
+    }
+    d.core.state.save(&state_path)?;
+    Ok(())
+}
+
+/// Device selection (§7.3) when no cached key applies. Never guess: a different Flow device on
+/// this host (e.g. a linked keyboard while the mouse is away) must not be taken for the shared
+/// one, because its slot would then be persisted and advertised as ours (§8.9).
+async fn select_device(
+    dm: &DeviceManager,
+    state: &State,
+    udp_rx: &mut mpsc::UnboundedReceiver<Datagram>,
+) -> anyhow::Result<(Vec<Found>, usize, Arc<DeviceKey>)> {
+    let mut told = false;
+    Ok(loop {
+        let found = acquire_device(dm, state).await?;
+        if state.device.is_some() {
+            if let Some((i, k)) = persisted(&found, state) {
+                break (found, i, k);
+            }
+            if !told {
+                told = true;
+                info!("the saved shared device is not on this host yet; waiting for it");
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        }
+        if !told {
+            told = true;
+            info!(
+                candidates = found.len(),
+                "first run: waiting for a peer's discovery frame to confirm which device is \
+                 shared (open \"add a computer\" on the other machine)"
+            );
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut hit = None;
+        while hit.is_none() {
+            match tokio::time::timeout_at(deadline, udp_rx.recv()).await {
+                Ok(Some(d)) => {
+                    if let Ok(Some(h)) = FrameHeader::peek(&d.bytes) {
+                        hit = key_for(&found, &h.key_id);
+                    }
+                }
+                Ok(None) => bail!("discovery socket closed"),
+                Err(_) => break, // rescan: the device may have moved
+            }
+        }
+        if let Some((i, k)) = hit {
+            break (found, i, k);
+        }
+    })
+}
+
+impl Daemon {
+    async fn exec(&mut self, actions: Vec<Action>) {
+        for a in actions {
+            match a {
+                Action::Udp { to, payload } => {
+                    let f = seal_device_frame(&self.key, &payload, &mut self.rng);
+                    self.disc.send_to(to, &f).await;
+                }
+                Action::Broadcast { port, payload } => {
+                    let f = seal_device_frame(&self.key, &payload, &mut self.rng);
+                    self.disc.broadcast(port, &f).await;
+                }
+                Action::Dial { host, addr } => self.dial(host, addr),
+                Action::Close { host } => {
+                    if let Some(tx) = self.sessions.get(&host) {
+                        let _ = tx.send(SessCmd::Close);
+                    }
+                }
+                Action::PushSettings { host, arrangement } => {
+                    self.send_device_data(&host, &arrangement);
+                }
+                Action::ArrangementChanged => self.log_edges(),
+                Action::Persist => {
+                    if let Err(e) = self.core.state.save(&State::path()) {
+                        warn!("saving state: {e:#}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn dial(&mut self, host: String, addr: std::net::Ipv4Addr) {
+        let Some(own) = self.core.own_slot else {
+            self.core.on_session_down(&host, Instant::now());
+            return;
+        };
+        info!(peer = %host, %addr, "dialing");
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.sessions.insert(host.clone(), tx);
+        let params = SessionParams {
+            host,
+            addr,
+            key: self.key.clone(),
+            own_host_id: self.core.host_id.clone(),
+            own_channel: u32::from(own),
+            cfg: self.core.cfg.session.clone(),
+        };
+        tokio::spawn(session::run(params, rx, self.sess_tx.clone()));
+    }
+
+    fn send_device_data<M: linflow_proto::message::Message>(&mut self, host: &str, inner: &M) {
+        let Some(own) = self.core.own_slot else {
+            return;
+        };
+        let Some(tx) = self.sessions.get(host) else {
+            debug!(peer = %host, "no session to send on");
+            return;
+        };
+        let outer = wrap_device_data(inner, &self.key, u32::from(own), &mut self.rng);
+        let _ = tx.send(SessCmd::Send(outer));
+    }
+
+    fn log_edges(&self) {
+        let Some(a) = self.core.state.arrangement() else {
+            return;
+        };
+        for e in linflow_proto::packets::Edge::ALL {
+            if let Some(p) = a.peer_behind(&self.core.host_id, e) {
+                info!(edge = ?e, peer = %p.host_id, slot = p.channel, layout = %a.layout, "edge mapping");
+            }
+        }
+    }
+
+    async fn on_datagram(&mut self, dg: Datagram) {
+        let Ok(payload) = open_device_frame(&self.key, &dg.bytes) else {
+            return; // unknown key or failed authentication: silent drop (§4.2, §4.5)
+        };
+        let Ok(pkt) = DiscoveryPacket::decode(&payload) else {
+            return;
+        };
+        let acts = self
+            .core
+            .on_discovery(dg.from, dg.local_port, &pkt, Instant::now(), unix_now());
+        self.exec(acts).await;
+    }
+
+    async fn on_session_event(&mut self, host: &str, ev: SessEvent) {
+        match ev {
+            SessEvent::Up { peer_host_id } => self.core.on_session_up(host, &peer_host_id),
+            SessEvent::Down(reason) => {
+                info!(peer = %host, %reason, "session ended");
+                self.sessions.remove(host);
+                self.core.on_session_down(host, Instant::now());
+            }
+            SessEvent::Packet(p) => self.on_packet(host, p).await,
+        }
+    }
+
+    async fn on_packet(&mut self, host: &str, p: SessionPacket) {
+        match p {
+            SessionPacket::Heartbeat(_) => {}
+            SessionPacket::Device { device, inner, .. } => {
+                if device != self.core.device {
+                    warn!(peer = %host, "DeviceData for another device; dropped");
+                    return;
+                }
+                match inner {
+                    DeviceInner::ServerDeviceConnect(s) => {
+                        info!(peer = %host, slot = s.0.channel, "device connected (peer shows us as connected)");
+                        self.core.on_device_connected(host);
+                    }
+                    DeviceInner::Settings(a) => {
+                        info!(peer = %host, counter = a.counter, layout = %a.layout, "arrangement received");
+                        let acts = self.core.on_settings(host, &a);
+                        self.exec(acts).await;
+                    }
+                    DeviceInner::InitiateFlow(f) => self.on_initiate_flow(host, &f).await,
+                    DeviceInner::SetCurrentHost(_) => {
+                        debug!(peer = %host, "SetCurrentHost ignored (we switch immediately, §6.5.3)");
+                    }
+                    DeviceInner::ClientDeviceConnect(_) => {}
+                    DeviceInner::Unknown { type_name, version } => {
+                        debug!(peer = %host, %type_name, version, "unknown inner packet");
+                    }
+                }
+            }
+            SessionPacket::Global { inner, .. } => match inner {
+                GlobalInner::SetOwner(_) => debug!(peer = %host, "SetOwner (ignored, §6.6)"),
+                GlobalInner::ClipboardUpdate(_) => {
+                    debug!(peer = %host, "clipboard update ignored (sharing off, §5.4)")
+                }
+                GlobalInner::Unknown { type_name, .. } => {
+                    debug!(peer = %host, %type_name, "unknown global packet")
+                }
+            },
+            SessionPacket::DroppedChunked => {
+                warn!(peer = %host, "multi-chunk packet dropped ([OPEN] §5.3.1)")
+            }
+            SessionPacket::Unknown { type_name, version } => {
+                debug!(peer = %host, %type_name, version, "unknown session packet")
+            }
+        }
+    }
+
+    async fn on_initiate_flow(&mut self, host: &str, f: &InitiateFlow) {
+        info!(peer = %host, edge = f.edge, position = f.position, "flow in");
+        let acts = self
+            .flow
+            .on_initiate_flow(host, f, self.core.own_slot, Instant::now());
+        self.exec_flow(acts).await;
+    }
+
+    async fn on_desktop(&mut self, ev: DesktopEvent) {
+        match ev {
+            DesktopEvent::LocalActivity => {
+                self.flow.on_local_device_activity();
+                if self.last_slot_check.elapsed() > Duration::from_secs(30) {
+                    self.last_slot_check = Instant::now();
+                    if let Ok(info) = self.dm.host_info().await {
+                        let acts = self.core.set_own_slot_from_device(info.current_host);
+                        self.exec(acts).await;
+                    }
+                    self.maybe_name_slot().await;
+                }
+            }
+            DesktopEvent::EdgeHit { edge, position } => {
+                let arrangement: Option<Arrangement> = self.core.state.arrangement();
+                let ctrl = self.desktop.as_ref().and_then(Kde::ctrl_held);
+                let now = Instant::now();
+                let core = &self.core;
+                let present = |h: &str| core.peer_present(h, now);
+                let ctx = EdgeCtx {
+                    arrangement: arrangement.as_ref(),
+                    own_host: &core.host_id,
+                    ctrl_held: ctrl,
+                    present: &present,
+                    nb_hosts: self.nb_hosts,
+                };
+                let acts = self.flow.on_edge_hit(edge, position, &ctx, now);
+                self.exec_flow(acts).await;
+            }
+        }
+    }
+
+    async fn exec_flow(&mut self, actions: Vec<FlowAction>) {
+        for a in actions {
+            match a {
+                FlowAction::ReplySetCurrentHost { host } => {
+                    if let Some(own) = self.core.own_slot {
+                        self.send_device_data(
+                            &host,
+                            &SetCurrentHost {
+                                host: u32::from(own),
+                            },
+                        );
+                    }
+                }
+                FlowAction::SendInitiateFlow {
+                    host,
+                    edge,
+                    position,
+                } => self.send_device_data(&host, &InitiateFlow::new(edge, position)),
+                FlowAction::Switch {
+                    channel,
+                    keyboard_channel,
+                } => {
+                    let kb = keyboard_channel.and_then(|k| {
+                        let a = self.core.state.arrangement()?;
+                        Some((
+                            DeviceIdentity {
+                                devid: a.keyboard_id,
+                                serial: a.keyboard_serial,
+                            },
+                            k,
+                        ))
+                    });
+                    let dm = self.dm.clone();
+                    // Fire-and-forget; must not block the loop (§7.5.2).
+                    tokio::spawn(async move {
+                        if let Err(e) = dm.switch(channel, kb).await {
+                            warn!("switch failed: {e:#}");
+                        }
+                    });
+                }
+                FlowAction::Place { edge, position } => {
+                    if let Some(k) = &self.desktop {
+                        k.place(edge, position);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shared device is on this host: bind it for switching, refresh slot/nb_hosts, and
+    /// (re)cache its key.
+    async fn on_device_ready(&mut self, f: Found) -> anyhow::Result<()> {
+        let fresh = std::iter::once(&f.key)
+            .chain(f.alt_keys.iter())
+            .find(|k| k.identity == self.key.identity)
+            .context("device does not match the selected identity")?;
+        if f.identity != self.key.identity {
+            warn!(
+                devid = format_args!("{:#010x}", self.key.identity.devid),
+                "devid from an alternate model-id word matched (§7.3)"
+            );
+        }
+        if !fresh.key_equals(self.key.bytes_for_local_cache()) {
+            warn!(
+                "device key differs from the cached one; using the device's (restart to apply to open sessions)"
+            );
+            self.key = fresh.clone();
+        }
+        if let Err(e) = keycache::store(&self.kc_path, &self.key) {
+            warn!("could not cache the device key: {e:#}");
+        }
+        self.dm.select(f.identity).await?;
+        self.nb_hosts = Some(f.host_info.nb_hosts);
+        let slot = f.host_info.current_host;
+        let acts = self.core.set_own_slot_from_device(slot);
+        self.exec(acts).await;
+        self.core.state.save(&self.state_path)?;
+        info!(slot, nb_hosts = f.host_info.nb_hosts, key_id = ?self.key.key_id, "device ready");
+        self.flow.on_local_device_activity(); // the scan just reached it on our receiver
+        self.maybe_name_slot().await;
+        Ok(())
+    }
+
+    async fn maybe_name_slot(&mut self) {
+        if self.named_slot || !self.core.cfg.policy.write_slot_name {
+            return;
+        }
+        let Some(name) = short_hostname() else { return };
+        match self.dm.set_slot_name(name).await {
+            Ok(written) => {
+                self.named_slot = true;
+                if written {
+                    info!("wrote this host's name to its device slot (0x1815)");
+                }
+            }
+            Err(e) => debug!("slot naming skipped: {e:#}"),
+        }
+    }
+}
