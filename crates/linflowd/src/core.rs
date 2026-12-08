@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
+use linflow_ipc::SessionPhase;
 use linflow_proto::arrangement::{Arrangement, Located, REMOVED_HOST_ID};
 use linflow_proto::device_key::DeviceIdentity;
 use linflow_proto::message::Message;
@@ -71,6 +72,9 @@ pub struct Core {
     backoff: HashMap<String, Backoff>,
     last_seen: HashMap<String, Instant>,
     last_initiate: Option<Instant>,
+    /// The peer whose SettingsPacket last removed us (§8.8). For status only; never cleared,
+    /// shown while UNCONFIGURED.
+    pub removed_by: Option<String>,
 }
 
 /// Validate a host id for our own use (§5.6.1a, §1.2).
@@ -90,6 +94,17 @@ impl Core {
             backoff: HashMap::new(),
             last_seen: HashMap::new(),
             last_initiate: None,
+            removed_by: None,
+        }
+    }
+
+    /// Our session with `host`, for status (local policy: control interface).
+    pub fn session_phase(&self, host: &str) -> SessionPhase {
+        match self.sessions.get(host) {
+            None => SessionPhase::None,
+            Some(s) if s.device_connected => SessionPhase::Connected,
+            Some(s) if s.established => SessionPhase::Established,
+            Some(_) => SessionPhase::Connecting,
         }
     }
 
@@ -565,6 +580,7 @@ impl Core {
             .is_some_and(|p| p.seen_self && !p.provisional);
         if was_present || (first && removal_offline && seen_before) {
             info!(peer = %host, "removed from the arrangement (§8.8)");
+            self.removed_by = Some(host.to_owned());
             out.extend(self.forget_peer(host));
         }
         out

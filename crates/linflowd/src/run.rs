@@ -2,13 +2,14 @@
 //! The daemon: wires discovery sockets, sessions, the device thread and the desktop backend to
 //! the pure `Core` (lifecycle) and `Flow` (handoff) state machines.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use linflow_hidpp::HostOs;
+use linflow_ipc::Status;
 use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
 use linflow_proto::entropy::OsEntropy;
@@ -17,11 +18,12 @@ use linflow_proto::packets::{DiscoveryPacket, InitiateFlow, SetCurrentHost};
 use linflow_proto::session::{
     DeviceInner, GlobalInner, SessionPacket, open_device_frame, seal_device_frame, wrap_device_data,
 };
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tracing::{debug, info, trace, warn};
 
 use crate::config::Config;
 use crate::core::{Action, Core, valid_own_host_id};
+use crate::dbus;
 use crate::desktop::DesktopEvent;
 use crate::desktop::kde::Kde;
 use crate::device::{DeviceManager, Found, key_for};
@@ -30,6 +32,10 @@ use crate::keycache;
 use crate::net::{Datagram, Discovery};
 use crate::session::{self, SessCmd, SessEvent, SessionParams};
 use crate::state::State;
+use crate::status;
+
+/// How long a peer stays flagged for using another device after its last such frame.
+const OTHER_DEVICE_HOLD: Duration = Duration::from_secs(60);
 
 pub fn unix_now() -> u64 {
     SystemTime::now()
@@ -117,6 +123,12 @@ struct Daemon {
     rng: OsEntropy,
     kc_path: PathBuf,
     state_path: PathBuf,
+    /// Published status for the control interface (docs/GUI.md).
+    status_tx: watch::Sender<Status>,
+    /// Why each peer's last session failed; cleared when one comes up or closes cleanly.
+    peer_errors: BTreeMap<String, String>,
+    /// Known peers last seen sending frames under another device's key id (§7.3).
+    other_device: BTreeMap<String, Instant>,
 }
 
 pub async fn run(cfg: Config) -> anyhow::Result<()> {
@@ -125,6 +137,17 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     let host_id = resolve_host_id(&cfg, &mut state)?;
     state.save(&state_path)?;
     info!(%host_id, configured = state.configured(), "linflowd starting");
+
+    // Control interface first, so clients can see "starting" while we wait for the device.
+    // Optional: the daemon works headless if there is no session bus.
+    let (status_tx, status_rx) = watch::channel(Status::starting(&host_id));
+    let _bus = match dbus::serve(status_rx).await {
+        Ok(c) => Some(c),
+        Err(e) => {
+            warn!("control interface unavailable (no GUI/status over D-Bus): {e:#}");
+            None
+        }
+    };
 
     let dm = DeviceManager::spawn(cfg.device.clone());
     let (udp_tx, mut udp_rx) = mpsc::unbounded_channel::<Datagram>();
@@ -209,7 +232,11 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         rng: OsEntropy,
         kc_path,
         state_path: state_path.clone(),
+        status_tx,
+        peer_errors: BTreeMap::new(),
+        other_device: BTreeMap::new(),
     };
+    d.publish();
     if let Some(f) = ready {
         d.on_device_ready(f).await?;
     }
@@ -233,6 +260,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
             _ = tokio::signal::ctrl_c() => break,
             _ = sigterm.recv() => break,
         }
+        d.publish();
     }
     info!("shutting down");
     for tx in d.sessions.values() {
@@ -295,6 +323,30 @@ async fn select_device(
 }
 
 impl Daemon {
+    /// Rebuild the status and publish it if anything changed.
+    fn publish(&mut self) {
+        let now = Instant::now();
+        self.other_device
+            .retain(|_, t| now.duration_since(*t) < OTHER_DEVICE_HOLD);
+        let other: BTreeSet<String> = self.other_device.keys().cloned().collect();
+        let s = status::build(&status::Inputs {
+            core: &self.core,
+            holder: &self.flow.holder,
+            key_id: &self.key.key_id,
+            nb_hosts: self.nb_hosts,
+            peer_errors: &self.peer_errors,
+            other_device: &other,
+            now,
+        });
+        self.status_tx.send_if_modified(|cur| {
+            let changed = *cur != s;
+            if changed {
+                *cur = s;
+            }
+            changed
+        });
+    }
+
     async fn exec(&mut self, actions: Vec<Action>) {
         for a in actions {
             match a {
@@ -369,7 +421,27 @@ impl Daemon {
 
     async fn on_datagram(&mut self, dg: Datagram) {
         let Ok(payload) = open_device_frame(&self.key, &dg.bytes) else {
-            return; // unknown key or failed authentication: silent drop (§4.2, §4.5)
+            // Unknown key or failed authentication: silent drop (§4.2, §4.5). If it came from
+            // a known peer's address under another key id, surface it (§7.3, §9.8).
+            if let Ok(Some(h)) = FrameHeader::peek(&dg.bytes) {
+                if h.key_id != self.key.key_id {
+                    let ip = dg.from.ip().to_string();
+                    let peer = self
+                        .core
+                        .state
+                        .peers
+                        .iter()
+                        .find(|(_, p)| p.last_ip.as_deref() == Some(ip.as_str()))
+                        .map(|(host, _)| host.clone());
+                    if let Some(host) = peer {
+                        if !self.other_device.contains_key(&host) {
+                            warn!(peer = %host, "peer sends frames for a different device (§7.3)");
+                        }
+                        self.other_device.insert(host, Instant::now());
+                    }
+                }
+            }
+            return;
         };
         let Ok(pkt) = DiscoveryPacket::decode(&payload) else {
             return;
@@ -382,9 +454,17 @@ impl Daemon {
 
     async fn on_session_event(&mut self, host: &str, ev: SessEvent) {
         match ev {
-            SessEvent::Up { peer_host_id } => self.core.on_session_up(host, &peer_host_id),
+            SessEvent::Up { peer_host_id } => {
+                self.peer_errors.remove(host);
+                self.core.on_session_up(host, &peer_host_id);
+            }
             SessEvent::Down(reason) => {
                 info!(peer = %host, %reason, "session ended");
+                if reason == session::CLOSED {
+                    self.peer_errors.remove(host);
+                } else {
+                    self.peer_errors.insert(host.to_owned(), reason);
+                }
                 self.sessions.remove(host);
                 self.core.on_session_down(host, Instant::now());
             }

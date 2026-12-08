@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 linflow-proto.workspace = true
 linflow-hidpp.workspace = true
+linflow-ipc.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -25,6 +26,7 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 evdev = { version = "0.13", features = ["tokio"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
 linflow-testvectors.workspace = true
 
 [lints]

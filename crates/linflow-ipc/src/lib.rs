@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The control interface between `linflowd` and its clients (GUI, `busctl`): D-Bus names, the
+//! status value types, and a client proxy. Local policy, not protocol: nothing here is on the
+//! Flow wire.
+//!
+//! Nothing secret crosses this interface (CLAUDE.md, spec §9.7): no device identifier, master
+//! key, devid/serial or session key. The device is identified by its `key_id` (spec §2.3, not
+//! secret).
+//!
+//! D-Bus has no optional values, so "unknown" is a sentinel: `-1` for slots, `""` for strings.
+
+#![forbid(unsafe_code)]
+
+use serde::{Deserialize, Serialize};
+use zvariant::{OwnedValue, Type, Value};
+
+/// Well-known bus name owned by the daemon on the session bus.
+pub const BUS_NAME: &str = "io.github.logannetworking.Linflow";
+/// Object path of the daemon object.
+pub const OBJECT_PATH: &str = "/io/github/logannetworking/Linflow";
+/// Interface name. The trailing number is the API version: a breaking change adds `Linflow2`
+/// alongside instead of changing this one.
+pub const INTERFACE: &str = "io.github.logannetworking.Linflow1";
+
+/// `KeyboardChannel` / slot value meaning "not set" (spec §5.6.1: `keyboard_channel` UNSET).
+pub const UNSET: u32 = u32::MAX;
+
+/// Daemon lifecycle as shown to users.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lifecycle {
+    /// Waiting for the shared device to read its key (first run, nothing cached).
+    Starting,
+    /// No peers: silent, waiting to be added (spec §8.2).
+    Unconfigured,
+    /// At least one peer (spec §8.3).
+    Configured,
+}
+
+impl Lifecycle {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Unconfigured => "unconfigured",
+            Self::Configured => "configured",
+        }
+    }
+
+    /// Unknown strings (a newer daemon) are `None`; clients should show them verbatim.
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Starting, Self::Unconfigured, Self::Configured]
+            .into_iter()
+            .find(|l| l.as_str() == s)
+    }
+}
+
+/// State of our session with one peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionPhase {
+    /// No session.
+    None,
+    /// Dialing / handshake in progress.
+    Connecting,
+    /// Handshake done, device-connect not yet answered.
+    Established,
+    /// Device-connect answered: the peer shows us as connected (spec §5.5).
+    Connected,
+}
+
+impl SessionPhase {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Connecting => "connecting",
+            Self::Established => "established",
+            Self::Connected => "connected",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [
+            Self::None,
+            Self::Connecting,
+            Self::Established,
+            Self::Connected,
+        ]
+        .into_iter()
+        .find(|p| p.as_str() == s)
+    }
+}
+
+/// The shared device, as far as this host knows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct DeviceStatus {
+    /// The device has been found on this host's receiver since the daemon started.
+    pub bound: bool,
+    /// Hex key id (spec §2.3). Not secret. Empty while starting.
+    pub key_id: String,
+    /// Easy-Switch slot count, 0 if not read yet.
+    pub nb_hosts: u8,
+}
+
+/// One known peer computer.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct PeerStatus {
+    pub host_id: String,
+    /// The peer's Easy-Switch slot (spec §5.6.1).
+    pub slot: u32,
+    pub last_ip: String,
+    /// Added but not yet listed in an arrangement (spec §8.4).
+    pub provisional: bool,
+    /// [`SessionPhase::as_str`].
+    pub session: String,
+    /// Flow may cross to it now (live session or recent discovery, spec §6.4).
+    pub present: bool,
+    /// Why the last session ended, if it failed. Empty otherwise.
+    pub last_error: String,
+}
+
+/// One slot of the arrangement (spec §5.6.1).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct SlotStatus {
+    /// Empty for an empty or removed slot (spec §5.6.1a).
+    pub host_id: String,
+    pub channel: u32,
+    /// [`UNSET`] if none.
+    pub keyboard_channel: u32,
+}
+
+/// The last arrangement received or pushed (spec §5.6). Read-only (PLAN.md §7, §5.6.4).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct ArrangementStatus {
+    /// False until one has been received; every other field is then empty/zero.
+    pub known: bool,
+    /// `horizontal`, `vertical`, or what the peer sent.
+    pub layout: String,
+    pub counter: u32,
+    /// In arrangement order.
+    pub slots: Vec<SlotStatus>,
+    pub copy_paste: bool,
+    pub drag_drop: bool,
+    pub keyboard_link: bool,
+    pub ctrl_required: bool,
+}
+
+/// An active condition worth showing the user (spec §9.8). Stays listed while it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct Problem {
+    /// Stable machine code, e.g. `own_slot_unknown`. See [`problem`].
+    pub code: String,
+    /// Spec section, e.g. `§7.5.1`.
+    pub section: String,
+    /// The peer concerned, or empty.
+    pub host: String,
+    /// Human-readable English text.
+    pub message: String,
+}
+
+/// Stable problem codes.
+pub mod problem {
+    /// The shared device has not been on this computer yet, so its key is unknown (§7.1).
+    pub const DEVICE_NOT_HERE: &str = "device_not_here";
+    /// This computer's Easy-Switch slot is unknown (§7.5.1).
+    pub const OWN_SLOT_UNKNOWN: &str = "own_slot_unknown";
+    /// The last session with a peer failed (§3.6, §2.3).
+    pub const SESSION_FAILED: &str = "session_failed";
+    /// A known peer's frames carry another device's key id (§7.3).
+    pub const OTHER_DEVICE: &str = "other_device";
+    /// The owner removed this computer from the arrangement (§8.8).
+    pub const REMOVED: &str = "removed";
+}
+
+/// Everything the daemon publishes. Each field is one D-Bus property of the same name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    /// [`Lifecycle::as_str`].
+    pub lifecycle: String,
+    pub host_id: String,
+    /// Our 0-based Easy-Switch slot, -1 if unknown.
+    pub own_slot: i32,
+    pub device: DeviceStatus,
+    /// Host id of the computer holding the mouse (ours included), `""` if unknown (spec §6.5.0).
+    pub holder: String,
+    pub peers: Vec<PeerStatus>,
+    pub arrangement: ArrangementStatus,
+    pub problems: Vec<Problem>,
+}
+
+impl Status {
+    /// Before the device is found (first run without a cached key).
+    pub fn starting(host_id: &str) -> Self {
+        Self {
+            lifecycle: Lifecycle::Starting.as_str().to_owned(),
+            host_id: host_id.to_owned(),
+            own_slot: -1,
+            device: DeviceStatus::default(),
+            holder: String::new(),
+            peers: vec![],
+            arrangement: ArrangementStatus::default(),
+            problems: vec![Problem {
+                code: problem::DEVICE_NOT_HERE.to_owned(),
+                section: "§7.1".to_owned(),
+                host: String::new(),
+                message: "Switch the mouse to this computer once so linflow can read its key."
+                    .to_owned(),
+            }],
+        }
+    }
+}
+
+/// Client proxy for the daemon object.
+#[zbus::proxy(
+    interface = "io.github.logannetworking.Linflow1",
+    default_service = "io.github.logannetworking.Linflow",
+    default_path = "/io/github/logannetworking/Linflow",
+    gen_blocking = false
+)]
+pub trait Linflow {
+    #[zbus(property)]
+    fn lifecycle(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn host_id(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn own_slot(&self) -> zbus::Result<i32>;
+    #[zbus(property)]
+    fn device(&self) -> zbus::Result<DeviceStatus>;
+    #[zbus(property)]
+    fn holder(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn peers(&self) -> zbus::Result<Vec<PeerStatus>>;
+    #[zbus(property)]
+    fn arrangement(&self) -> zbus::Result<ArrangementStatus>;
+    #[zbus(property)]
+    fn problems(&self) -> zbus::Result<Vec<Problem>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_agree() {
+        assert_eq!(OBJECT_PATH, format!("/{}", BUS_NAME.replace('.', "/")));
+        assert!(INTERFACE.starts_with(BUS_NAME));
+    }
+
+    #[test]
+    fn enums_round_trip() {
+        for l in [
+            Lifecycle::Starting,
+            Lifecycle::Unconfigured,
+            Lifecycle::Configured,
+        ] {
+            assert_eq!(Lifecycle::parse(l.as_str()), Some(l));
+        }
+        for p in [
+            SessionPhase::None,
+            SessionPhase::Connecting,
+            SessionPhase::Established,
+            SessionPhase::Connected,
+        ] {
+            assert_eq!(SessionPhase::parse(p.as_str()), Some(p));
+        }
+        assert_eq!(Lifecycle::parse("future"), None);
+    }
+
+    #[test]
+    fn signatures() {
+        assert_eq!(DeviceStatus::SIGNATURE.to_string(), "(bsy)");
+        assert_eq!(PeerStatus::SIGNATURE.to_string(), "(susbsbs)");
+        assert_eq!(ArrangementStatus::SIGNATURE.to_string(), "(bsua(suu)bbbb)");
+        assert_eq!(Problem::SIGNATURE.to_string(), "(ssss)");
+    }
+}

@@ -47,6 +47,9 @@ pub struct SessionParams {
     pub cfg: SessionConfig,
 }
 
+/// `Down` reason for a session that ended without error.
+pub const CLOSED: &str = "closed";
+
 /// Run a session to completion. Always ends with exactly one `Down` event.
 pub async fn run(
     p: SessionParams,
@@ -55,7 +58,7 @@ pub async fn run(
 ) {
     let host = p.host.clone();
     let reason = match run_inner(p, cmds, &events).await {
-        Ok(()) => "closed".to_owned(),
+        Ok(()) => CLOSED.to_owned(),
         Err(e) => format!("{e:#}"),
     };
     let _ = events.send((host, SessEvent::Down(reason)));

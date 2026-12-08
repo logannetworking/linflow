@@ -3,6 +3,7 @@
 
 mod config;
 mod core;
+mod dbus;
 mod desktop;
 mod device;
 mod flow;
@@ -11,6 +12,7 @@ mod net;
 mod run;
 mod session;
 mod state;
+mod status;
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;

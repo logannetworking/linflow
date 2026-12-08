@@ -587,6 +587,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "linflow-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "zbus",
+ "zvariant",
+]
+
+[[package]]
 name = "linflow-proto"
 version = "0.1.0"
 dependencies = [
@@ -616,9 +625,11 @@ dependencies = [
  "anyhow",
  "clap",
  "evdev",
+ "futures-util",
  "hex",
  "if-addrs",
  "linflow-hidpp",
+ "linflow-ipc",
  "linflow-proto",
  "linflow-testvectors",
  "serde",

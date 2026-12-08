@@ -44,14 +44,16 @@ Interface `io.github.logannetworking.Linflow1`. Versioned: a breaking change add
 
 | Name | Type | Meaning |
 |---|---|---|
-| `Lifecycle` | `s` | `unconfigured` / `configured` (§8) |
+| `Lifecycle` | `s` | `starting` (waiting for the device) / `unconfigured` / `configured` (§8) |
 | `HostId` | `s` | our host id |
 | `OwnSlot` | `i` | 0-based Easy-Switch slot, -1 unknown (§7.5.1) |
-| `Device` | `(bss)` | present, `key_id`, device name. **Never** devid/serial/identifier/key |
-| `Holder` | `s` | host currently holding the mouse ("" unknown) (§6.5.0) |
-| `Peers` | `a(susbbs)` | host_id, slot, last_ip, provisional, session_up, status text |
-| `Arrangement` | `(sa(si)bb)` | orientation, [(host_id, slot)] in order, copy_paste, drag_drop |
-| `Problems` | `a(sss)` | active §9.8 conditions: code, spec section, message |
+| `Device` | `(bsy)` | bound on this host, hex `key_id`, slot count. **Never** devid/serial/identifier/key |
+| `Holder` | `s` | host id holding the mouse, ours included ("" unknown) (§6.5.0) |
+| `Peers` | `a(susbsbs)` | host_id, slot, last_ip, provisional, session (`none`/`connecting`/`established`/`connected`), present, last_error |
+| `Arrangement` | `(bsua(suu)bbbb)` | known, layout, counter, slots [(host_id, channel, keyboard_channel)], copy_paste, drag_drop, keyboard_link, ctrl_required |
+| `Problems` | `a(ssss)` | active §9.8 conditions: code, spec section, host, message |
+
+The exact types and problem codes are defined in `crates/linflow-ipc`.
 
 **Methods:**
 
@@ -61,8 +63,12 @@ Interface `io.github.logannetworking.Linflow1`. Versioned: a breaking change add
 | `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns keys that need a restart. Invalid input = D-Bus error, nothing written |
 | `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. New daemon feature |
 
-**Signals:** `Event(s kind, s host, s message)`. One-off happenings (removed by owner, handshake
-refused) used for tray notifications. Ongoing state stays in properties.
+**Signals:** only the standard `PropertiesChanged`. The GUI derives tray notifications from
+changes in `Problems` and `Peers` (e.g. a new `removed` problem). This keeps one source of truth.
+A dedicated event signal can be added later without breaking `Linflow1`.
+
+The KDE backend's existing internal name `org.linflow.Daemon` (KWin script → daemon cursor
+feed) is separate and not part of this API.
 
 Rules: no secrets ever cross the bus (CLAUDE.md, §9.7). The value types live in `linflow-ipc`
 with no `Debug` of anything secret, because nothing secret is in them at all.
@@ -71,9 +77,9 @@ with no `Debug` of anything secret, because nothing secret is in them at all.
 
 | Feature | Where | Milestone |
 |---|---|---|
-| D-Bus server: own the bus name, publish properties, emit `PropertiesChanged` / `Event` | `linflowd/src/dbus.rs` | G1 |
-| Status snapshot: core/flow/session state → property values (pure, tested) | `core.rs` / `flow.rs` accessors | G1 |
-| §9.8 problem tracking (set/clear conditions, not just log lines) | `core.rs` | G1 |
+| D-Bus server: own the bus name, publish properties, emit `PropertiesChanged` | `linflowd/src/dbus.rs` | G1 ✓ |
+| Status snapshot: core/flow/session state → property values (pure, tested) | `status.rs` | G1 ✓ |
+| §9.8 problem tracking (set/clear conditions, not just log lines) | `status.rs`, `run.rs` | G1 ✓ |
 | Settings get/validate/apply, live vs restart classification | `config.rs` + `run.rs` | G4 |
 | Config writer (non-default keys only, atomic, 0600) | `config.rs` | G4 |
 | Live reconfigure of policy/flow without dropping sessions | `core.rs` / `flow.rs` | G4 |
@@ -110,7 +116,7 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
 
 | # | Work | You run |
 |---|---|---|
-| G1 | `linflow-ipc` + daemon D-Bus serving properties + `Event` | `busctl --user introspect <name> <path>`; `busctl --user monitor <name>` while crossing screens → `Holder` changes |
+| G1 | `linflow-ipc` + daemon D-Bus serving properties | `busctl --user introspect io.github.logannetworking.Linflow /io/github/logannetworking/Linflow`; `busctl --user monitor io.github.logannetworking.Linflow` while crossing screens → `Holder` changes |
 | G2 | GUI skeleton: tray icon/menu + Status & Peers pages | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
 | G3 | Arrangement view | matches Options+ layout on the Mac |
 | G4 | Settings: Get/SetSettings, config writer, live apply | toggle keyboard follow, cross without restart, behaviour changes |

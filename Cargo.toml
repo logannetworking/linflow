@@ -13,6 +13,7 @@ publish = false
 linflow-proto = { path = "crates/linflow-proto" }
 linflow-hidpp = { path = "crates/linflow-hidpp" }
 linflow-testvectors = { path = "crates/linflow-testvectors" }
+linflow-ipc = { path = "crates/linflow-ipc" }
 aes-gcm = "0.10"
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 sha2 = "0.10"

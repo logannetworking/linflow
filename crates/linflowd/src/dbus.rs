@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The control interface on the session bus (local policy, docs/GUI.md §3). Serves the latest
+//! [`Status`] from a watch channel and emits `PropertiesChanged` for each field that changed.
+//! The daemon loop never waits on D-Bus: it only writes the watch channel.
+
+use anyhow::Context;
+use linflow_ipc::{
+    ArrangementStatus, BUS_NAME, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
+};
+use tokio::sync::watch;
+use tracing::{debug, warn};
+use zbus::object_server::InterfaceRef;
+
+pub struct Iface {
+    rx: watch::Receiver<Status>,
+}
+
+// The interface name must be a literal here; `interface_name_matches` ties it to the constant.
+#[zbus::interface(name = "io.github.logannetworking.Linflow1")]
+impl Iface {
+    #[zbus(property)]
+    fn lifecycle(&self) -> String {
+        self.rx.borrow().lifecycle.clone()
+    }
+
+    #[zbus(property)]
+    fn host_id(&self) -> String {
+        self.rx.borrow().host_id.clone()
+    }
+
+    #[zbus(property)]
+    fn own_slot(&self) -> i32 {
+        self.rx.borrow().own_slot
+    }
+
+    #[zbus(property)]
+    fn device(&self) -> DeviceStatus {
+        self.rx.borrow().device.clone()
+    }
+
+    #[zbus(property)]
+    fn holder(&self) -> String {
+        self.rx.borrow().holder.clone()
+    }
+
+    #[zbus(property)]
+    fn peers(&self) -> Vec<PeerStatus> {
+        self.rx.borrow().peers.clone()
+    }
+
+    #[zbus(property)]
+    fn arrangement(&self) -> ArrangementStatus {
+        self.rx.borrow().arrangement.clone()
+    }
+
+    #[zbus(property)]
+    fn problems(&self) -> Vec<Problem> {
+        self.rx.borrow().problems.clone()
+    }
+}
+
+/// Connect to the session bus, own [`BUS_NAME`] and serve `rx`. The returned connection must
+/// be kept alive for as long as the service should exist.
+pub async fn serve(rx: watch::Receiver<Status>) -> anyhow::Result<zbus::Connection> {
+    serve_as(rx, BUS_NAME).await
+}
+
+async fn serve_as(rx: watch::Receiver<Status>, name: &str) -> anyhow::Result<zbus::Connection> {
+    let conn = zbus::connection::Builder::session()?
+        .name(name.to_owned())?
+        .serve_at(OBJECT_PATH, Iface { rx: rx.clone() })?
+        .build()
+        .await
+        .with_context(|| format!("owning {name} on the session bus"))?;
+    let iface = conn
+        .object_server()
+        .interface::<_, Iface>(OBJECT_PATH)
+        .await?;
+    tokio::spawn(notify_changes(iface, rx));
+    Ok(conn)
+}
+
+/// Emit `PropertiesChanged` for every field that differs from the last published status.
+async fn notify_changes(iface: InterfaceRef<Iface>, mut rx: watch::Receiver<Status>) {
+    let mut prev = rx.borrow_and_update().clone();
+    while rx.changed().await.is_ok() {
+        let cur = rx.borrow_and_update().clone();
+        if let Err(e) = emit_diff(&iface, &prev, &cur).await {
+            warn!("D-Bus property notification failed: {e}");
+        }
+        prev = cur;
+    }
+    debug!("status channel closed; D-Bus notifications stopped");
+}
+
+async fn emit_diff(iface: &InterfaceRef<Iface>, prev: &Status, cur: &Status) -> zbus::Result<()> {
+    let em = iface.signal_emitter();
+    let i = iface.get().await;
+    if prev.lifecycle != cur.lifecycle {
+        i.lifecycle_changed(em).await?;
+    }
+    if prev.host_id != cur.host_id {
+        i.host_id_changed(em).await?;
+    }
+    if prev.own_slot != cur.own_slot {
+        i.own_slot_changed(em).await?;
+    }
+    if prev.device != cur.device {
+        i.device_changed(em).await?;
+    }
+    if prev.holder != cur.holder {
+        i.holder_changed(em).await?;
+    }
+    if prev.peers != cur.peers {
+        i.peers_changed(em).await?;
+    }
+    if prev.arrangement != cur.arrangement {
+        i.arrangement_changed(em).await?;
+    }
+    if prev.problems != cur.problems {
+        i.problems_changed(em).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use futures_util::StreamExt;
+    use linflow_ipc::{INTERFACE, LinflowProxy};
+    use zbus::names::InterfaceName;
+
+    #[test]
+    fn interface_name_matches() {
+        assert_eq!(
+            <Iface as zbus::object_server::Interface>::name(),
+            InterfaceName::from_static_str_unchecked(INTERFACE)
+        );
+    }
+
+    /// End-to-end over the real session bus under a test-only name: properties read back
+    /// through the client proxy, and a change arrives as `PropertiesChanged`. Skipped when no
+    /// session bus is available (CI, containers).
+    #[tokio::test]
+    async fn round_trip_over_session_bus() {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            eprintln!("no session bus; skipping");
+            return;
+        }
+        let name = format!("{BUS_NAME}.Test{}", std::process::id());
+        let mut st = Status::starting("linux-a");
+        let (tx, rx) = watch::channel(st.clone());
+        let _server = serve_as(rx, &name).await.expect("serve");
+
+        let client = zbus::Connection::session().await.unwrap();
+        let proxy = LinflowProxy::builder(&client)
+            .destination(name.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(proxy.lifecycle().await.unwrap(), "starting");
+        assert_eq!(proxy.own_slot().await.unwrap(), -1);
+        assert_eq!(proxy.problems().await.unwrap(), st.problems);
+
+        let mut changes = proxy.receive_holder_changed().await;
+        st.holder = "peer-b".to_owned();
+        st.peers.push(PeerStatus {
+            host_id: "peer-b".to_owned(),
+            slot: 1,
+            session: "connected".to_owned(),
+            ..Default::default()
+        });
+        tx.send(st.clone()).unwrap();
+        // The stream yields the cached value first, then each change.
+        let wait = async {
+            while let Some(ch) = changes.next().await {
+                if ch.get().await.unwrap() == "peer-b" {
+                    return true;
+                }
+            }
+            false
+        };
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+            .await
+            .expect("PropertiesChanged within 5 s");
+        assert!(got, "stream ended before the change arrived");
+        assert_eq!(proxy.peers().await.unwrap(), st.peers);
+        assert_eq!(proxy.arrangement().await.unwrap(), st.arrangement);
+        assert_eq!(proxy.device().await.unwrap(), st.device);
+    }
+}
