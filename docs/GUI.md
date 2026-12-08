@@ -1,0 +1,126 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# linflow GUI — design
+
+Status: draft for review. Supersedes the "control socket + `linflowctl`" item of M5 in
+`PLAN.md`: the control surface is D-Bus instead, and `busctl` covers the CLI need.
+
+## 1. Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Daemon ↔ GUI | D-Bus, **session bus**, via `zbus` (already a dependency) | push updates (signals), single-instance via bus-name ownership, free CLI/debugging (`busctl`, `qdbus`, `d-spy`), least code to own |
+| Form | tray icon (StatusNotifierItem) + window on demand | status at a glance; settings when needed |
+| Toolkit | Slint (`.slint` markup + Rust), Qt-like style on Plasma | readable UI markup, pure Rust build. Slint's free licence is GPL-3.0-only, compatible with our GPL-3.0-or-later (the combined binary is GPL-3.0) |
+| v1 scope | status + peers, arrangement view (read-only), settings editor, daemon control | |
+| Settings apply | live where safe, else "restart required" | §4 |
+| `config.toml` | **daemon-owned**; regenerated on save, never hand-edited | single writer; no merge/comment problems |
+| Autostart | XDG autostart file toggled from tray and window; on by default after first launch | user control without KDE settings |
+
+## 2. Components
+
+```
+crates/linflow-ipc    D-Bus names, value types, zbus proxy trait. Shared by daemon and GUI.
+crates/linflowd       + src/dbus.rs: serves the interface; talks to run.rs over channels.
+                      + config writer (atomic write: temp file + rename, mode 0600).
+crates/linflow-gui    Slint app.
+  ui/*.slint          window: Status, Peers, Arrangement, Settings pages
+  src/client.rs       zbus proxy on a tokio thread → slint::invoke_from_event_loop
+  src/tray.rs         StatusNotifierItem (ksni crate): icon by state, menu
+  src/service.rs      start/stop/restart via systemd's own D-Bus API (org.freedesktop.systemd1)
+  src/autostart.rs    create/remove ~/.config/autostart/linflow-gui.desktop
+```
+
+The GUI is optional. If it crashes, flow keeps working, and it must handle the daemon being
+absent or restarting by showing "daemon not running" and reconnecting when the bus name reappears.
+
+Daemon control goes to systemd directly, not to linflowd, because the daemon can't start itself.
+
+## 3. D-Bus interface (sketch)
+
+Bus name and object path: `io.github.logannetworking.Linflow` at `/io/github/logannetworking/Linflow`.
+Interface `io.github.logannetworking.Linflow1`. Versioned: a breaking change adds `Linflow2` alongside. The same id is the app id for the `.desktop` files.
+
+**Properties** (read-only, emit `PropertiesChanged`):
+
+| Name | Type | Meaning |
+|---|---|---|
+| `Lifecycle` | `s` | `unconfigured` / `configured` (§8) |
+| `HostId` | `s` | our host id |
+| `OwnSlot` | `i` | 0-based Easy-Switch slot, -1 unknown (§7.5.1) |
+| `Device` | `(bss)` | present, `key_id`, device name. **Never** devid/serial/identifier/key |
+| `Holder` | `s` | host currently holding the mouse ("" unknown) (§6.5.0) |
+| `Peers` | `a(susbbs)` | host_id, slot, last_ip, provisional, session_up, status text |
+| `Arrangement` | `(sa(si)bb)` | orientation, [(host_id, slot)] in order, copy_paste, drag_drop |
+| `Problems` | `a(sss)` | active §9.8 conditions: code, spec section, message |
+
+**Methods:**
+
+| Method | Effect |
+|---|---|
+| `GetSettings() → a{sv}` | GUI-editable keys, dotted (`policy.keyboard_follow`) |
+| `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns keys that need a restart. Invalid input = D-Bus error, nothing written |
+| `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. New daemon feature |
+
+**Signals:** `Event(s kind, s host, s message)`. One-off happenings (removed by owner, handshake
+refused) used for tray notifications. Ongoing state stays in properties.
+
+Rules: no secrets ever cross the bus (CLAUDE.md, §9.7). The value types live in `linflow-ipc`
+with no `Debug` of anything secret, because nothing secret is in them at all.
+
+### Daemon work this needs (none of it exists today)
+
+| Feature | Where | Milestone |
+|---|---|---|
+| D-Bus server: own the bus name, publish properties, emit `PropertiesChanged` / `Event` | `linflowd/src/dbus.rs` | G1 |
+| Status snapshot: core/flow/session state → property values (pure, tested) | `core.rs` / `flow.rs` accessors | G1 |
+| §9.8 problem tracking (set/clear conditions, not just log lines) | `core.rs` | G1 |
+| Settings get/validate/apply, live vs restart classification | `config.rs` + `run.rs` | G4 |
+| Config writer (non-default keys only, atomic, 0600) | `config.rs` | G4 |
+| Live reconfigure of policy/flow without dropping sessions | `core.rs` / `flow.rs` | G4 |
+| `Leave`: push SettingsPacket in the §8.8 removal form (our and owner's records → `"--remove-from-flow"`, `keyboard_channel` UNSET), then close sessions, clear peers, UNCONFIGURED | `core.rs` / `run.rs` | G5 |
+| Post-leave capture: for 10 s after the push, keep sessions open long enough to decode and log (at `info`, structure only) every packet the peer sends back, to find any ACK or follow-up we don't know about | `session.rs` | G5 |
+
+## 4. Settings
+
+The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_px`,
+`device.hidraw|device_index`, `network.interface|unicast_targets`, `own_slot`.
+
+- **Live:** `policy.*`, `flow.*` tuning. The daemon pushes new values into core/flow state.
+- **Restart required:** `device.*`, `network.*`, `own_slot`, `flow.backend`.
+- **Not exposed:** `host_id` (changing it creates a new computer for the peers), and the
+  `discovery.*` / `session.*` timings (spec-tested defaults; advanced use only).
+- Config file stores **only non-default values**, so new spec-tested defaults reach users. 
+  `dist/config.example.toml` becomes a reference only.
+- `policy.allow_sharing` needs an explicit confirmation dialog saying what is shared with whom
+  (§9.4).
+
+## 5. UI notes from spec §9
+
+- Leave: a normal feature with a confirm dialog. Whether a non-owner's removal push is
+  honoured is §5.6.4/§9.6 [OPEN]. Maintainer decision (2026-12-08): ship it rather than gate
+  it, and settle the question with the post-leave capture in G5. Record the result in
+  `QUESTIONS.md`.
+- Must never offer: reset/re-pair/regenerate (0x0021 fn 2), show/copy/export of the key or
+  identifier, account sign-in (§9.7).
+- Arrangement is view-only until the §5.6.4 non-owner-edit gap is settled (PLAN.md §7).
+- Tray icon states: daemon down / unconfigured / configured-idle / mouse here / mouse
+  elsewhere / problem.
+
+## 6. Milestones
+
+| # | Work | You run |
+|---|---|---|
+| G1 | `linflow-ipc` + daemon D-Bus serving properties + `Event` | `busctl --user introspect <name> <path>`; `busctl --user monitor <name>` while crossing screens → `Holder` changes |
+| G2 | GUI skeleton: tray icon/menu + Status & Peers pages | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
+| G3 | Arrangement view | matches Options+ layout on the Mac |
+| G4 | Settings: Get/SetSettings, config writer, live apply | toggle keyboard follow, cross without restart, behaviour changes |
+| G5 | Daemon control, `Leave`, autostart toggle, packaging | restart from tray; autostart on/off survives relogin; Leave → check Options+ on the Mac drops this computer, send me the post-leave log |
+
+Each milestone: fmt + clippy clean, unit tests for the pure parts (settings validation,
+live/restart classification, config round-trip, state → property mapping).
+
+## 7. Needs your OK / input
+
+- **New dependencies** in Cargo.toml: `slint`, `ksni`, plus `slint-build` (build-time).
+- **Config-as-code changes** at G5: PKGBUILD (new binary, `.desktop` files), optionally
+  `linflowd.service` `Type=dbus` + `BusName=`.
