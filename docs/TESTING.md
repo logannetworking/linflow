@@ -71,3 +71,14 @@ UNCONFIGURED`, after which linflowd sends nothing.
 
 ## Service
 See `dist/linflowd.service` (user unit). `cargo install --path crates/linflowd` first.
+
+## Not yet tested (as of 2026-12-08)
+- **Clean install, end to end**, on a machine that has never run linflow: `cargo install`, the
+  systemd user unit, the ufw profile and rule (`dist/ufw-linflow`), `input` group membership,
+  hidraw access, then a first run with no state and no cached key. Expected: the daemon starts at
+  login and waits for the mouse; after one visit of the mouse and "add a computer" on the peer, it
+  works with no other manual steps.
+- Removal from the peer's Flow setup (step 6).
+- Crossing back to the peer within ~5 s of the mouse arriving (fails today: the device is bound by
+  a 5 s rescan).
+- Two identical mice on one host (edge detection may watch the wrong one).
