@@ -49,6 +49,8 @@ struct Sess {
     settings_seen: u32,
     present: bool,
     pushed: bool,
+    /// Pushed once more because our keyboard slot was missing (keyboard link turned on later).
+    pushed_kb: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -488,6 +490,7 @@ impl Core {
             return vec![];
         }
         let removal_offline = self.cfg.discovery.removal_while_offline;
+        let own_kb = self.own_keyboard(a);
         let Some(sess) = self.sessions.get_mut(host) else {
             return vec![];
         };
@@ -509,7 +512,17 @@ impl Core {
         }
         if me.index().is_some() {
             sess.present = true;
-            let need_push = !sess.pushed;
+            // Once per session (§5.6.4), plus once more if our keyboard slot is missing, e.g.
+            // keyboard link was switched on mid-session (local policy).
+            let kb_missing = own_kb.is_some_and(|kb| {
+                me.index()
+                    .and_then(|i| a.slots.get(i))
+                    .is_some_and(|s| s.keyboard_channel != kb)
+            });
+            let need_push = !sess.pushed || (kb_missing && !sess.pushed_kb);
+            if kb_missing && sess.pushed {
+                sess.pushed_kb = true;
+            }
             sess.pushed = true;
             if let Some(p) = self.state.peers.get_mut(host) {
                 if p.provisional {
@@ -808,6 +821,46 @@ mod tests {
         other.keyboard_id ^= 1;
         assert_eq!(c.own_keyboard(&other), None);
         assert_eq!(c.own_keyboard(&present), Some(0));
+    }
+
+    #[test]
+    fn keyboard_link_turned_on_mid_session_pushes_once_more() {
+        let (mut c, _) = added_and_connected();
+        let mut a = settings("present");
+        let kb = DeviceIdentity {
+            devid: a.keyboard_id,
+            serial: a.keyboard_serial,
+        };
+        c.set_own_keyboard_slot(kb, 0);
+        // Session's regular push happens with keyboard link off: our keyboard slot is not sent.
+        a.keyboard_link = 0;
+        a.slots[0].keyboard_channel = u32::MAX;
+        a.copy_paste = 1;
+        assert!(
+            c.on_settings("hostA", &a)
+                .iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
+        // Keyboard link switched on, our entry still UNSET: one more push, with our slot.
+        a.keyboard_link = 1;
+        a.copy_paste = 0;
+        a.counter += 2;
+        let pushed = c
+            .on_settings("hostA", &a)
+            .into_iter()
+            .find_map(|x| match x {
+                Action::PushSettings { arrangement, .. } => Some(arrangement),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(pushed.slots[0].keyboard_channel, 0);
+        // Owner still sends UNSET: no further pushes (no fight).
+        a.counter += 2;
+        assert!(
+            !c.on_settings("hostA", &a)
+                .iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
     }
 
     #[test]
