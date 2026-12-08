@@ -544,6 +544,7 @@ impl Daemon {
                     }
                     self.maybe_name_slot().await;
                     self.check_keyboard_slot().await;
+                    self.read_slot_labels().await;
                 }
             }
             DesktopEvent::KeyboardActivity => {
@@ -656,7 +657,45 @@ impl Daemon {
         self.flow.on_local_device_activity(); // the scan just reached it on our receiver
         self.maybe_name_slot().await;
         self.check_keyboard_slot().await;
+        self.read_slot_labels().await;
         Ok(())
+    }
+
+    /// Refresh the cached slot names/OS (§7.6, read-only; cosmetic, for the control interface).
+    /// Runs after our own slot was labelled, so our entry shows what we wrote.
+    async fn read_slot_labels(&mut self) {
+        match self.dm.slot_labels().await {
+            Ok(labels) => {
+                let new: Vec<linflow_ipc::DeviceSlot> = labels
+                    .into_iter()
+                    .map(|l| {
+                        let os = l.os.unwrap_or(HostOs {
+                            os_type: 0,
+                            major: 0,
+                            minor: 0,
+                            patch: 0,
+                        });
+                        linflow_ipc::DeviceSlot {
+                            slot: l.host_index,
+                            paired: l.paired,
+                            name: l.name,
+                            os_type: os.os_type,
+                            os_major: os.major,
+                            os_minor: os.minor,
+                            os_patch: os.patch,
+                        }
+                    })
+                    .collect();
+                if new != self.core.state.slot_labels {
+                    debug!(slots = new.len(), "device slot labels updated");
+                    self.core.state.slot_labels = new;
+                    if let Err(e) = self.core.state.save(&self.state_path) {
+                        warn!("saving state: {e:#}");
+                    }
+                }
+            }
+            Err(e) => debug!("slot labels not read: {e:#}"),
+        }
     }
 
     /// Read our slot on the linked keyboard (if it is on this host) and report it (local policy,

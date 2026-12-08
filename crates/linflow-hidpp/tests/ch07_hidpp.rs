@@ -337,3 +337,84 @@ fn sec_7_6_3_os_record_written_once_matching_vector() {
     let o = linflow_hidpp::HostOs::linux_from_release("6.1");
     assert_eq!((o.major, o.minor, o.patch), (6, 1, 0));
 }
+
+/// Simulated 3-slot device for reading every slot's label (§7.6.1–§7.6.3): slot 0 holds the
+/// §7.6.3 vector's OS record and a synthetic name, slot 1 a name and an unreadable OS record,
+/// slot 2 is unpaired and empty.
+fn sim_slots(req: &[u8]) -> Vec<Vec<u8>> {
+    let mut reply = vec![0u8; 20];
+    reply[..4].copy_from_slice(&req[..4]);
+    reply[0] = 0x11;
+    let slot = req[4];
+    let name: &[u8] = match slot {
+        0 => b"hostA",
+        1 => b"hostB",
+        _ => b"",
+    };
+    match (req[2], req[3] >> 4) {
+        (0, 0) if u16::from_be_bytes([req[4], req[5]]) == 0x1815 => reply[4] = 0x0b,
+        // §7.6.1 [CONFIRMED] layout: caps, reserved, nb_hosts, current_host.
+        (0x0b, 0) => reply[4..8].copy_from_slice(&[0x03, 0x08, 3, 0]),
+        (0x0b, 1) => {
+            let status = u8::from(slot < 2);
+            reply[4..10].copy_from_slice(&[slot, status, 0, 0, name.len() as u8, 32]);
+        }
+        (0x0b, 3) => {
+            reply[4] = slot;
+            reply[5] = req[5];
+            let off = usize::from(req[5]);
+            let chunk = name.get(off..).unwrap_or(&[]);
+            let n = chunk.len().min(14);
+            reply[6..6 + n].copy_from_slice(&chunk[..n]);
+        }
+        (0x0b, 7) if slot == 0 => {
+            // The fn 7 reply is the inverse of the fn 8 request (§7.6.3 [INFERRED]).
+            let v = hex(&["ch7_hidpp", "1815_setHostOSVersion_linux_6_12_3"]);
+            reply[4..11].copy_from_slice(&v[4..11]);
+        }
+        (0x0b, 7) => return vec![], // unreadable: no reply
+        _ => return vec![],
+    }
+    vec![reply]
+}
+
+#[test]
+fn sec_7_6_read_every_slot_label() {
+    let mut d = Device::new(
+        MockTransport {
+            responder: Some(sim_slots),
+            ..Default::default()
+        },
+        1,
+    );
+    let slots = d.host_slots().unwrap();
+    assert_eq!(slots.len(), 3);
+    assert_eq!(slots[0].name, "hostA");
+    assert!(slots[0].paired);
+    let os = slots[0].os.unwrap();
+    assert_eq!(
+        (os.os_type, os.major, os.minor, os.patch),
+        (linflow_hidpp::HostOs::LINUX, 6, 12, 3)
+    );
+    assert_eq!(slots[1].name, "hostB");
+    assert_eq!(slots[1].os, None);
+    assert!(!slots[2].paired);
+    assert_eq!(slots[2].name, "");
+    // Read-only: nothing but 0x1815 fn 0/1/3/7 and root lookups went out.
+    for w in d.mock_written() {
+        let f = w[3] >> 4;
+        assert!(
+            w[2] == 0 || (w[2] == 0x0b && matches!(f, 0 | 1 | 3 | 7)),
+            "{w:02x?}"
+        );
+    }
+}
+
+#[test]
+fn sec_7_6_3_os_record_rejects_other_slot_or_short() {
+    let r = [1u8, 6, 15, 0, 2, 0, 0];
+    assert!(linflow_hidpp::HostOs::from_record(&r, 0).is_none());
+    assert!(linflow_hidpp::HostOs::from_record(&r[..6], 1).is_none());
+    let os = linflow_hidpp::HostOs::from_record(&r, 1).unwrap();
+    assert_eq!((os.os_type, os.major, os.minor, os.patch), (6, 15, 2, 0));
+}

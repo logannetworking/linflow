@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// linflow window (design "D": sidebar, arrangement area, slot table). All values come from
+// Rust (src/main.rs `apply`); this file only lays them out. Colors come from `Theme`, a
+// blue-tinted light/dark set of our own (Slint's Palette is read-only).
+
+import { ComboBox, Palette, ScrollView } from "std-widgets.slint";
+
+export struct ComputerBox {
+    name: string,
+    system: string,
+    slot: string,
+    status: string,
+    is-us: bool,
+    has-mouse: bool,
+    online: bool,
+}
+
+export struct SlotRow {
+    slot: string,
+    computer: string,
+    system: string,
+    address: string,
+    status: string,
+    side: string,
+    keyboard: string,
+    is-us: bool,
+    empty: bool,
+}
+
+export struct ProblemRow {
+    section: string,
+    message: string,
+}
+
+export struct Detail {
+    label: string,
+    value: string,
+}
+
+global Theme {
+    // App-wide zoom (Settings → Zoom); every length below is multiplied by it.
+    in-out property <float> zoom: 1.0;
+    // "System" resolves through the style's own palette: its dark background is #1C1C1C.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark
+        || (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1C1C1C);
+    out property <color> bg: dark ? #161b26 : #f2f5fa;
+    out property <color> sidebar: dark ? #1c2230 : #e6ecf5;
+    out property <color> panel: dark ? #222a3a : #ffffff;
+    out property <color> area: dark ? #1a2130 : #eaf0f8;
+    out property <color> header: dark ? #283246 : #eef2f8;
+    out property <color> border: dark ? #33405a : #c8d3e3;
+    out property <color> text: dark ? #e4eaf5 : #1b2433;
+    out property <color> muted: dark ? #9aa8c0 : #56637a;
+    out property <color> accent: dark ? #4a9eff : #2f7fd8;
+    out property <color> accent-soft: dark ? #1f3352 : #dbe9fa;
+    out property <color> nav-selected: dark ? #263a5c : #cfe0f7;
+    out property <color> nav-hover: dark ? #222b3d : #dde5f1;
+    out property <color> ok: dark ? #3ccf7e : #1f9d55;
+    out property <color> idle: dark ? #6b778c : #8a96a8;
+    out property <color> warn-bg: dark ? #3a2f17 : #fff4dc;
+    out property <color> warn-border: dark ? #c48a1c : #e0a325;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: (34px * Theme.zoom);
+    border-radius: (5px * Theme.zoom);
+    background: selected ? Theme.nav-selected : touch.has-hover ? Theme.nav-hover : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Text {
+        x: (12px * Theme.zoom);
+        text: root.text;
+        vertical-alignment: center;
+        font-weight: root.selected ? 600 : 400;
+        color: Theme.text;
+    }
+}
+
+component Dot inherits Rectangle {
+    width: (8px * Theme.zoom);
+    height: (8px * Theme.zoom);
+    border-radius: (4px * Theme.zoom);
+}
+
+component Computer inherits Rectangle {
+    in property <ComputerBox> data;
+    width: (220px * Theme.zoom);
+    height: (118px * Theme.zoom);
+    border-radius: (8px * Theme.zoom);
+    border-width: data.has-mouse ? (2px * Theme.zoom) : (1px * Theme.zoom);
+    border-color: data.has-mouse ? Theme.accent : Theme.border;
+    background: data.has-mouse ? Theme.accent-soft : Theme.panel;
+    drop-shadow-blur: data.has-mouse ? (10px * Theme.zoom) : (0px * Theme.zoom);
+    drop-shadow-color: Theme.accent.transparentize(0.6);
+    VerticalLayout {
+        padding: (12px * Theme.zoom);
+        spacing: (3px * Theme.zoom);
+        HorizontalLayout {
+            spacing: (6px * Theme.zoom);
+            Text {
+                text: data.name;
+                font-size: (15px * Theme.zoom);
+                font-weight: 700;
+                overflow: elide;
+                color: Theme.text;
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                width: slot-text.preferred-width + (14px * Theme.zoom);
+                height: (18px * Theme.zoom);
+                border-radius: (9px * Theme.zoom);
+                border-width: (1px * Theme.zoom);
+                border-color: Theme.border;
+                slot-text := Text {
+                    text: data.slot;
+                    font-size: (11px * Theme.zoom);
+                    color: Theme.muted;
+                }
+            }
+        }
+        Text {
+            text: data.system == "" ? " " : data.system;
+            font-size: (12px * Theme.zoom);
+            color: Theme.muted;
+        }
+        Rectangle { }
+        HorizontalLayout {
+            spacing: (6px * Theme.zoom);
+            alignment: start;
+            Dot {
+                y: (parent.height - self.height) / 2;
+                background: data.has-mouse ? Theme.accent : data.online ? Theme.ok : Theme.idle;
+            }
+            Text {
+                text: data.status;
+                font-size: (12px * Theme.zoom);
+                font-weight: data.has-mouse ? 600 : 400;
+                color: data.has-mouse ? Theme.accent : Theme.text;
+            }
+        }
+    }
+}
+
+// Column widths of the slot table, shared by header and rows.
+component Cells inherits HorizontalLayout {
+    in property <[string]> cells;
+    in property <bool> strong;
+    in property <bool> dim;
+    in property <color> status-color;
+    padding-left: (12px * Theme.zoom);
+    padding-right: (12px * Theme.zoom);
+    spacing: (8px * Theme.zoom);
+    Text { width: (36px * Theme.zoom); text: cells[0]; font-weight: strong ? 600 : 400; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+    Text { min-width: (110px * Theme.zoom); horizontal-stretch: 2; text: cells[1]; overflow: elide; font-weight: strong ? 600 : 400; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+    Text { min-width: (80px * Theme.zoom); horizontal-stretch: 1; text: cells[2]; overflow: elide; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 1; text: cells[3]; overflow: elide; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 1; text: cells[4]; overflow: elide; color: status-color; vertical-alignment: center; }
+    Text { width: (50px * Theme.zoom); text: cells[5]; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+    Text { width: (64px * Theme.zoom); text: cells[6]; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+}
+
+component SlotTable inherits Rectangle {
+    in property <[SlotRow]> rows;
+    border-radius: (6px * Theme.zoom);
+    border-width: (1px * Theme.zoom);
+    border-color: Theme.border;
+    background: Theme.panel;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: (32px * Theme.zoom);
+            background: Theme.header;
+            Cells {
+                cells: ["Slot", "Computer", "System", "Address", "Status", "Side", "Keyboard"];
+                strong: true;
+                dim: true;
+                status-color: Theme.muted;
+            }
+        }
+        for r[i] in root.rows: Rectangle {
+            height: (38px * Theme.zoom);
+            background: r.is-us ? Theme.accent-soft : transparent;
+            Rectangle {
+                y: 0;
+                height: (1px * Theme.zoom);
+                background: Theme.border;
+            }
+            Cells {
+                cells: [r.slot, r.computer, r.system, r.address, r.status, r.side, r.keyboard];
+                strong: r.is-us;
+                dim: r.empty;
+                status-color: r.empty ? Theme.muted
+                    : r.status == "Mouse here" ? Theme.accent
+                    : r.status == "Connected" ? Theme.ok : Theme.text;
+            }
+        }
+    }
+}
+
+component Heading inherits Text {
+    font-size: (19px * Theme.zoom);
+    font-weight: 700;
+    color: Theme.text;
+}
+
+component Section inherits Text {
+    font-size: (13px * Theme.zoom);
+    font-weight: 700;
+    color: Theme.muted;
+}
+
+export component MainWindow inherits Window {
+    title: "linflow";
+    preferred-width: (940px * Theme.zoom);
+    preferred-height: (680px * Theme.zoom);
+    min-width: (680px * Theme.zoom);
+    min-height: (500px * Theme.zoom);
+    background: Theme.bg;
+    default-font-size: (13px * Theme.zoom);
+
+    in property <bool> daemon-up;
+    in property <bool> has-problems;
+    in property <string> summary;
+    in property <string> hint;
+    in property <bool> vertical;
+    in property <[ComputerBox]> boxes;
+    in property <[SlotRow]> rows;
+    in property <string> flags;
+    in property <[ProblemRow]> problems;
+    in property <[Detail]> details;
+    in-out property <int> theme; // 0 system, 1 light, 2 dark
+    in-out property <int> page;  // 0 overview, 1 settings, 2 details
+    callback theme-chosen(int);
+    callback zoom-chosen(int);
+    in property <[string]> zoom-labels;
+    in-out property <int> zoom-index;
+
+    public function apply-zoom(index: int, factor: float) {
+        root.zoom-index = index;
+        Theme.zoom = factor;
+    }
+
+    public function apply-theme(t: int) {
+        root.theme = t;
+        Palette.color-scheme = t == 1 ? ColorScheme.light : t == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            width: (168px * Theme.zoom);
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: (10px * Theme.zoom);
+                spacing: (2px * Theme.zoom);
+                alignment: start;
+                HorizontalLayout {
+                    padding-left: (12px * Theme.zoom);
+                    height: (36px * Theme.zoom);
+                    Text {
+                        text: "linflow";
+                        font-size: (15px * Theme.zoom);
+                        font-weight: 700;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                NavItem { text: "Overview"; selected: root.page == 0; clicked => { root.page = 0; } }
+                NavItem { text: "Settings"; selected: root.page == 1; clicked => { root.page = 1; } }
+                NavItem { text: root.has-problems ? "Details  ⚠" : "Details"; selected: root.page == 2; clicked => { root.page = 2; } }
+            }
+        }
+        Rectangle { width: (1px * Theme.zoom); background: Theme.border; }
+
+        // ---------------------------------------------------------------- Overview
+        if root.page == 0: VerticalLayout {
+            padding: (20px * Theme.zoom);
+            spacing: (14px * Theme.zoom);
+            if root.has-problems: Rectangle {
+                border-radius: (6px * Theme.zoom);
+                background: Theme.warn-bg;
+                border-width: (1px * Theme.zoom);
+                border-color: Theme.warn-border;
+                VerticalLayout {
+                    padding: (10px * Theme.zoom);
+                    spacing: (4px * Theme.zoom);
+                    for p in root.problems: Text {
+                        text: "⚠  " + p.message;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+
+            Rectangle {
+                min-height: root.vertical ? (300px * Theme.zoom) : (190px * Theme.zoom);
+                vertical-stretch: 1;
+                border-radius: (8px * Theme.zoom);
+                border-width: (1px * Theme.zoom);
+                border-color: Theme.border;
+                background: Theme.area;
+                Text {
+                    x: (14px * Theme.zoom);
+                    y: (10px * Theme.zoom);
+                    text: "Arrangement";
+                    font-size: (12px * Theme.zoom);
+                    color: Theme.muted;
+                }
+                if root.boxes.length == 0: Text {
+                    text: root.daemon-up ? "No arrangement received yet." : root.summary + "\n" + root.hint;
+                    horizontal-alignment: center;
+                    color: Theme.muted;
+                }
+                if root.boxes.length > 0 && !root.vertical: HorizontalLayout {
+                    alignment: center;
+                    spacing: (32px * Theme.zoom);
+                    padding-top: (24px * Theme.zoom);
+                    for b in root.boxes: VerticalLayout {
+                        alignment: center;
+                        Computer { data: b; }
+                    }
+                }
+                if root.boxes.length > 0 && root.vertical: VerticalLayout {
+                    alignment: center;
+                    spacing: (16px * Theme.zoom);
+                    padding-top: (24px * Theme.zoom);
+                    for b in root.boxes: HorizontalLayout {
+                        alignment: center;
+                        Computer { data: b; }
+                    }
+                }
+            }
+
+            if root.rows.length > 0: SlotTable {
+                vertical-stretch: 0;
+                rows: root.rows;
+            }
+
+            if root.flags != "": Text {
+                text: root.flags;
+                font-size: (12px * Theme.zoom);
+                wrap: word-wrap;
+                color: Theme.muted;
+            }
+        }
+
+        // ---------------------------------------------------------------- Settings
+        if root.page == 1: VerticalLayout {
+            padding: (20px * Theme.zoom);
+            spacing: (14px * Theme.zoom);
+            alignment: start;
+            Heading { text: "Settings"; }
+            Section { text: "Appearance"; }
+            HorizontalLayout {
+                spacing: (12px * Theme.zoom);
+                alignment: start;
+                Text {
+                    width: (60px * Theme.zoom);
+                    text: "Theme";
+                    vertical-alignment: center;
+                    color: Theme.text;
+                }
+                ComboBox {
+                    width: (160px * Theme.zoom);
+                    model: ["System", "Light", "Dark"];
+                    current-index: root.theme;
+                    selected(v) => { root.theme-chosen(self.current-index); }
+                }
+            }
+            HorizontalLayout {
+                spacing: (12px * Theme.zoom);
+                alignment: start;
+                Text {
+                    width: (60px * Theme.zoom);
+                    text: "Zoom";
+                    vertical-alignment: center;
+                    color: Theme.text;
+                }
+                ComboBox {
+                    width: (160px * Theme.zoom);
+                    model: root.zoom-labels;
+                    current-index: root.zoom-index;
+                    selected(v) => { root.zoom-chosen(self.current-index); }
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- Details
+        if root.page == 2: ScrollView {
+            VerticalLayout {
+                padding: (20px * Theme.zoom);
+                spacing: (12px * Theme.zoom);
+                alignment: start;
+                Heading { text: "Details"; }
+                if !root.daemon-up: Text {
+                    text: root.summary;
+                    color: Theme.text;
+                }
+                for d in root.details: HorizontalLayout {
+                    spacing: (14px * Theme.zoom);
+                    Text {
+                        width: (140px * Theme.zoom);
+                        text: d.label;
+                        horizontal-alignment: right;
+                        color: Theme.muted;
+                    }
+                    Text {
+                        text: d.value;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+                if root.has-problems: Section { text: "Problems"; }
+                for p in root.problems: Text {
+                    text: p.message + "  (spec " + p.section + ")";
+                    wrap: word-wrap;
+                    color: Theme.text;
+                }
+            }
+        }
+    }
+}

@@ -156,6 +156,7 @@ pub fn build(i: &Inputs) -> Status {
         peers,
         arrangement,
         problems,
+        device_slots: core.state.slot_labels.clone(),
     }
 }
 

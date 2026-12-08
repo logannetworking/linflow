@@ -142,6 +142,44 @@ pub struct ArrangementStatus {
     pub ctrl_required: bool,
 }
 
+/// What the shared device stores for one Easy-Switch slot (spec §7.6). Read by the daemon
+/// while the device is on this host and cached, so it may be stale. Cosmetic.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct DeviceSlot {
+    /// 0-based Easy-Switch slot.
+    pub slot: u8,
+    pub paired: bool,
+    /// Friendly name stored on the device, possibly empty.
+    pub name: String,
+    /// 0 unknown/unread, 1 Windows, 2 Windows Embedded, 3 Linux, 4 ChromeOS, 5 Android,
+    /// 6 macOS (spec §7.6.3).
+    pub os_type: u8,
+    pub os_major: u8,
+    pub os_minor: u16,
+    pub os_patch: u16,
+}
+
+impl DeviceSlot {
+    /// "macOS 15.2", "Linux 7.3", or "" when unknown. Patch is left out: the device keeps
+    /// what each host wrote, which is often stale at that level.
+    pub fn os_label(&self) -> String {
+        let name = match self.os_type {
+            1 => "Windows",
+            2 => "Windows Embedded",
+            3 => "Linux",
+            4 => "ChromeOS",
+            5 => "Android",
+            6 => "macOS",
+            _ => return String::new(),
+        };
+        if self.os_major == 0 {
+            name.to_owned()
+        } else {
+            format!("{name} {}.{}", self.os_major, self.os_minor)
+        }
+    }
+}
+
 /// An active condition worth showing the user (spec §9.8). Stays listed while it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
 pub struct Problem {
@@ -183,6 +221,8 @@ pub struct Status {
     pub peers: Vec<PeerStatus>,
     pub arrangement: ArrangementStatus,
     pub problems: Vec<Problem>,
+    /// Labels of every Easy-Switch slot, from the device (may be empty if never read).
+    pub device_slots: Vec<DeviceSlot>,
 }
 
 impl Status {
@@ -196,6 +236,7 @@ impl Status {
             holder: String::new(),
             peers: vec![],
             arrangement: ArrangementStatus::default(),
+            device_slots: vec![],
             problems: vec![Problem {
                 code: problem::DEVICE_NOT_HERE.to_owned(),
                 section: "§7.1".to_owned(),
@@ -231,6 +272,8 @@ pub trait Linflow {
     fn arrangement(&self) -> zbus::Result<ArrangementStatus>;
     #[zbus(property)]
     fn problems(&self) -> zbus::Result<Vec<Problem>>;
+    #[zbus(property)]
+    fn device_slots(&self) -> zbus::Result<Vec<DeviceSlot>>;
 }
 
 #[cfg(test)]
@@ -269,5 +312,23 @@ mod tests {
         assert_eq!(PeerStatus::SIGNATURE.to_string(), "(susbsbs)");
         assert_eq!(ArrangementStatus::SIGNATURE.to_string(), "(bsua(suu)bbbb)");
         assert_eq!(Problem::SIGNATURE.to_string(), "(ssss)");
+        assert_eq!(DeviceSlot::SIGNATURE.to_string(), "(ybsyyqq)");
+    }
+
+    #[test]
+    fn os_labels() {
+        let mut s = DeviceSlot {
+            os_type: 6,
+            os_major: 15,
+            os_minor: 2,
+            ..Default::default()
+        };
+        assert_eq!(s.os_label(), "macOS 15.2");
+        s.os_major = 0;
+        assert_eq!(s.os_label(), "macOS");
+        s.os_type = 0;
+        assert_eq!(s.os_label(), "");
+        s.os_type = 99;
+        assert_eq!(s.os_label(), "");
     }
 }

@@ -5,7 +5,7 @@
 
 use anyhow::Context;
 use linflow_ipc::{
-    ArrangementStatus, BUS_NAME, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
+    ArrangementStatus, BUS_NAME, DeviceSlot, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
 };
 use tokio::sync::watch;
 use tracing::{debug, warn};
@@ -56,6 +56,11 @@ impl Iface {
     #[zbus(property)]
     fn problems(&self) -> Vec<Problem> {
         self.rx.borrow().problems.clone()
+    }
+
+    #[zbus(property)]
+    fn device_slots(&self) -> Vec<DeviceSlot> {
+        self.rx.borrow().device_slots.clone()
     }
 }
 
@@ -119,6 +124,9 @@ async fn emit_diff(iface: &InterfaceRef<Iface>, prev: &Status, cur: &Status) -> 
     }
     if prev.problems != cur.problems {
         i.problems_changed(em).await?;
+    }
+    if prev.device_slots != cur.device_slots {
+        i.device_slots_changed(em).await?;
     }
     Ok(())
 }
@@ -189,5 +197,6 @@ mod tests {
         assert_eq!(proxy.peers().await.unwrap(), st.peers);
         assert_eq!(proxy.arrangement().await.unwrap(), st.arrangement);
         assert_eq!(proxy.device().await.unwrap(), st.device);
+        assert_eq!(proxy.device_slots().await.unwrap(), st.device_slots);
     }
 }

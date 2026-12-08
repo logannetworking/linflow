@@ -52,6 +52,7 @@ Interface `io.github.logannetworking.Linflow1`. Versioned: a breaking change add
 | `Peers` | `a(susbsbs)` | host_id, slot, last_ip, provisional, session (`none`/`connecting`/`established`/`connected`), present, last_error |
 | `Arrangement` | `(bsua(suu)bbbb)` | known, layout, counter, slots [(host_id, channel, keyboard_channel)], copy_paste, drag_drop, keyboard_link, ctrl_required |
 | `Problems` | `a(ssss)` | active §9.8 conditions: code, spec section, host, message |
+| `DeviceSlots` | `a(ybsyyqq)` | per Easy-Switch slot: slot, paired, name, OS type/major/minor/patch, read from the device (0x1815 fn 1/3/7, §7.6) while it is here and cached in `state.json` |
 
 The exact types and problem codes are defined in `crates/linflow-ipc`.
 
@@ -117,7 +118,7 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
 | # | Work | You run |
 |---|---|---|
 | G1 | `linflow-ipc` + daemon D-Bus serving properties | `busctl --user introspect io.github.logannetworking.Linflow /io/github/logannetworking/Linflow`; `busctl --user monitor io.github.logannetworking.Linflow` while crossing screens → `Holder` changes |
-| G2 | GUI skeleton: tray icon/menu + Status & Peers pages | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
+| G2 ✓ | Window layout "D" (sidebar; arrangement area with computer boxes; slot table with OS from the device), tray, theme (system/light/dark) and zoom (GUI prefs in `$XDG_CONFIG_HOME/linflow/gui.json`). Mockups: design canvas "linflow window design" | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
 | G3 | Arrangement view | matches Options+ layout on the Mac |
 | G4 | Settings: Get/SetSettings, config writer, live apply | toggle keyboard follow, cross without restart, behaviour changes |
 | G5 | Daemon control, `Leave`, autostart toggle, packaging | restart from tray; autostart on/off survives relogin; Leave → check Options+ on the Mac drops this computer, send me the post-leave log |

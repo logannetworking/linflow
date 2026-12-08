@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Daemon status → what the window and tray show. Pure, so it is unit-tested without a
+//! display or a bus. `None` means the daemon is not on the bus.
+
+use linflow_ipc::{DeviceSlot, Lifecycle, SessionPhase, SlotStatus, Status, UNSET};
+
+/// Overall state, used for the tray icon and the header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Glance {
+    DaemonDown,
+    Starting,
+    Unconfigured,
+    /// Configured, mouse on this computer.
+    Here,
+    /// Configured, mouse on this peer.
+    Elsewhere(String),
+    /// Configured, holder unknown.
+    Idle,
+}
+
+/// One computer box in the arrangement area, in arrangement order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ComputerBox {
+    pub name: String,
+    /// "macOS 15.2", or "" if unknown.
+    pub system: String,
+    /// "Slot 2".
+    pub slot: String,
+    pub status: String,
+    pub is_us: bool,
+    pub has_mouse: bool,
+    pub online: bool,
+}
+
+/// One row of the slot table.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SlotRow {
+    /// 1-based, as printed on the device.
+    pub slot: String,
+    pub computer: String,
+    pub system: String,
+    pub address: String,
+    pub status: String,
+    pub side: String,
+    pub keyboard: String,
+    pub is_us: bool,
+    pub empty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProblemRow {
+    pub section: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub glance: Glance,
+    pub has_problems: bool,
+    /// Headline: where the mouse is, or what is wrong.
+    pub summary: String,
+    /// Second line: how to cross, or what to do next.
+    pub hint: String,
+    pub vertical: bool,
+    pub boxes: Vec<ComputerBox>,
+    pub rows: Vec<SlotRow>,
+    /// "Keyboard follows the mouse · Clipboard sharing off · …"
+    pub flags: String,
+    pub problems: Vec<ProblemRow>,
+    /// Technical details for the Details page: (label, value).
+    pub details: Vec<(String, String)>,
+}
+
+const NONE: &str = "—";
+
+/// 0-based wire slot → the 1-based number printed on the device.
+fn slot_number(slot: u32) -> String {
+    (u64::from(slot) + 1).to_string()
+}
+
+fn connection_label(session: &str, present: bool, provisional: bool) -> String {
+    let base = match SessionPhase::parse(session) {
+        Some(SessionPhase::Connected) => "Connected",
+        Some(SessionPhase::Established | SessionPhase::Connecting) => "Connecting",
+        Some(SessionPhase::None) if present => "Seen on the network",
+        Some(SessionPhase::None) => "Offline",
+        None => session,
+    };
+    if provisional {
+        format!("{base}, pending")
+    } else {
+        base.to_owned()
+    }
+}
+
+fn device_slot(s: &Status, slot: u32) -> Option<&DeviceSlot> {
+    s.device_slots.iter().find(|d| u32::from(d.slot) == slot)
+}
+
+fn system_of(s: &Status, slot: u32) -> String {
+    device_slot(s, slot)
+        .map(DeviceSlot::os_label)
+        .unwrap_or_default()
+}
+
+/// Computers named in the arrangement, in array order (§5.6.1a, §5.6.2).
+fn named(s: &Status) -> Vec<&SlotStatus> {
+    s.arrangement
+        .slots
+        .iter()
+        .filter(|x| !x.host_id.is_empty())
+        .collect()
+}
+
+/// Where `host` sits relative to us (§5.6.2). "—" for us, unknown layouts and absent hosts.
+fn side_of(s: &Status, host: &str) -> String {
+    let order = named(s);
+    let pos = |h: &str| order.iter().position(|x| x.host_id == h);
+    let (Some(j), Some(k)) = (pos(host), pos(&s.host_id)) else {
+        return NONE.to_owned();
+    };
+    if j == k {
+        return NONE.to_owned();
+    }
+    let side = match (s.arrangement.layout.as_str(), j > k) {
+        ("horizontal", true) => "Right",
+        ("horizontal", false) => "Left",
+        ("vertical", true) => "Below",
+        ("vertical", false) => "Above",
+        _ => NONE, // corner layouts: geometry [OPEN]
+    };
+    side.to_owned()
+}
+
+fn flags_line(s: &Status) -> String {
+    let a = &s.arrangement;
+    if !a.known {
+        return String::new();
+    }
+    let onoff = |b: bool| if b { "on" } else { "off" };
+    let mut parts = vec![
+        if a.keyboard_link {
+            "Keyboard follows the mouse".to_owned()
+        } else {
+            "Keyboard stays put".to_owned()
+        },
+        format!("Clipboard sharing {}", onoff(a.copy_paste)),
+        format!("Drag and drop {}", onoff(a.drag_drop)),
+    ];
+    if a.ctrl_required {
+        parts.push("Ctrl required to cross".to_owned());
+    }
+    parts.join(" · ")
+}
+
+impl View {
+    pub fn from_status(status: Option<&Status>) -> Self {
+        let Some(s) = status else {
+            return Self {
+                glance: Glance::DaemonDown,
+                has_problems: false,
+                summary: "linflow is not running".to_owned(),
+                hint: "Start it with: systemctl --user start linflowd".to_owned(),
+                vertical: false,
+                boxes: vec![],
+                rows: vec![],
+                flags: String::new(),
+                problems: vec![],
+                details: vec![],
+            };
+        };
+
+        let glance = match Lifecycle::parse(&s.lifecycle) {
+            Some(Lifecycle::Starting) => Glance::Starting,
+            Some(Lifecycle::Unconfigured) => Glance::Unconfigured,
+            Some(Lifecycle::Configured) | None => {
+                if s.holder.is_empty() {
+                    Glance::Idle
+                } else if s.holder == s.host_id {
+                    Glance::Here
+                } else {
+                    Glance::Elsewhere(s.holder.clone())
+                }
+            }
+        };
+        let peer = |h: &str| s.peers.iter().find(|p| p.host_id == h);
+
+        let summary = match &glance {
+            Glance::DaemonDown => "linflow is not running".to_owned(),
+            Glance::Starting => "Waiting for the mouse".to_owned(),
+            Glance::Unconfigured => "Not part of a Flow setup yet".to_owned(),
+            Glance::Here => "The mouse is on this computer".to_owned(),
+            Glance::Elsewhere(h) => format!("The mouse is on {h}"),
+            Glance::Idle => "Connected".to_owned(),
+        };
+        let push = if s.arrangement.ctrl_required {
+            "Hold Ctrl and push"
+        } else {
+            "Push"
+        };
+        let hint = match &glance {
+            Glance::Starting => {
+                "Switch the mouse to this computer once so linflow can read its key.".to_owned()
+            }
+            Glance::Unconfigured => "Add this computer from Flow on another computer.".to_owned(),
+            Glance::Here | Glance::Idle => {
+                let crossings: Vec<String> = named(s)
+                    .iter()
+                    .filter(|x| x.host_id != s.host_id)
+                    .filter_map(|x| {
+                        let side = side_of(s, &x.host_id);
+                        (side != NONE).then(|| {
+                            format!(
+                                "past the {} edge to reach {}",
+                                side.to_lowercase(),
+                                x.host_id
+                            )
+                        })
+                    })
+                    .collect();
+                if crossings.is_empty() {
+                    String::new()
+                } else {
+                    format!("{push} {}.", crossings.join(", or "))
+                }
+            }
+            Glance::Elsewhere(_) => {
+                "Move the pointer across to this computer to bring it back.".to_owned()
+            }
+            Glance::DaemonDown => String::new(),
+        };
+
+        let boxes = named(s)
+            .into_iter()
+            .map(|x| {
+                let is_us = x.host_id == s.host_id;
+                let has_mouse = !s.holder.is_empty() && s.holder == x.host_id;
+                let p = peer(&x.host_id);
+                let online = is_us || p.is_some_and(|p| p.present);
+                let status = match (is_us, has_mouse) {
+                    (true, true) => "Mouse here · this computer".to_owned(),
+                    (true, false) => "This computer".to_owned(),
+                    (false, true) => "Mouse here".to_owned(),
+                    (false, false) => p
+                        .map(|p| connection_label(&p.session, p.present, p.provisional))
+                        .unwrap_or_else(|| "Not connected".to_owned()),
+                };
+                ComputerBox {
+                    name: x.host_id.clone(),
+                    system: system_of(s, x.channel),
+                    slot: format!("Slot {}", slot_number(x.channel)),
+                    status,
+                    is_us,
+                    has_mouse,
+                    online,
+                }
+            })
+            .collect();
+
+        let nb = match s.device.nb_hosts {
+            0 => s.device_slots.len().max(3),
+            n => usize::from(n),
+        };
+        let rows = (0..nb as u32)
+            .map(|slot| {
+                let host = named(s).into_iter().find(|x| x.channel == slot);
+                let dev = device_slot(s, slot);
+                match host {
+                    Some(x) => {
+                        let is_us = x.host_id == s.host_id;
+                        let p = peer(&x.host_id);
+                        let has_mouse = !s.holder.is_empty() && s.holder == x.host_id;
+                        SlotRow {
+                            slot: slot_number(slot),
+                            computer: x.host_id.clone(),
+                            system: dev.map(DeviceSlot::os_label).unwrap_or_default(),
+                            address: if is_us {
+                                "this computer".to_owned()
+                            } else {
+                                p.map(|p| p.last_ip.clone()).unwrap_or_default()
+                            },
+                            status: if has_mouse {
+                                "Mouse here".to_owned()
+                            } else if is_us {
+                                "This computer".to_owned()
+                            } else {
+                                p.map(|p| connection_label(&p.session, p.present, p.provisional))
+                                    .unwrap_or_else(|| "Not connected".to_owned())
+                            },
+                            side: side_of(s, &x.host_id),
+                            keyboard: if x.keyboard_channel == UNSET {
+                                NONE.to_owned()
+                            } else {
+                                slot_number(x.keyboard_channel)
+                            },
+                            is_us,
+                            empty: false,
+                        }
+                    }
+                    None => {
+                        // Not in the Flow arrangement; the device may still know a paired host.
+                        let known = dev.filter(|d| d.paired && !d.name.is_empty());
+                        SlotRow {
+                            slot: slot_number(slot),
+                            computer: known
+                                .map(|d| d.name.clone())
+                                .unwrap_or_else(|| "Empty".to_owned()),
+                            system: known.map(DeviceSlot::os_label).unwrap_or_default(),
+                            address: NONE.to_owned(),
+                            status: if known.is_some() {
+                                "Not in Flow".to_owned()
+                            } else {
+                                NONE.to_owned()
+                            },
+                            side: NONE.to_owned(),
+                            keyboard: NONE.to_owned(),
+                            is_us: false,
+                            empty: known.is_none(),
+                        }
+                    }
+                }
+            })
+            .collect();
+
+        let key = if s.device.key_id.is_empty() {
+            "not read yet".to_owned()
+        } else {
+            s.device.key_id.clone()
+        };
+        let details = vec![
+            ("This computer".to_owned(), s.host_id.clone()),
+            (
+                "Its slot".to_owned(),
+                u32::try_from(s.own_slot)
+                    .map(slot_number)
+                    .unwrap_or_else(|_| "unknown".to_owned()),
+            ),
+            ("Daemon state".to_owned(), s.lifecycle.clone()),
+            (
+                "Device".to_owned(),
+                if s.device.bound {
+                    format!("seen on this computer · {} slots", s.device.nb_hosts)
+                } else {
+                    "not seen on this computer since start".to_owned()
+                },
+            ),
+            ("Device key id".to_owned(), key),
+            (
+                "Arrangement".to_owned(),
+                if s.arrangement.known {
+                    format!(
+                        "{} · counter {}",
+                        s.arrangement.layout, s.arrangement.counter
+                    )
+                } else {
+                    "not received yet".to_owned()
+                },
+            ),
+        ];
+
+        Self {
+            has_problems: !s.problems.is_empty(),
+            glance,
+            summary,
+            hint,
+            vertical: s.arrangement.layout == "vertical",
+            boxes,
+            rows,
+            flags: flags_line(s),
+            problems: s
+                .problems
+                .iter()
+                .map(|p| ProblemRow {
+                    section: p.section.clone(),
+                    message: p.message.clone(),
+                })
+                .collect(),
+            details,
+        }
+    }
+
+    /// Freedesktop icon name for the tray (Breeze ships all of these).
+    pub fn tray_icon(&self) -> &'static str {
+        "input-mouse"
+    }
+
+    /// Small emblem over the tray icon; empty for none.
+    pub fn tray_overlay(&self) -> &'static str {
+        match (&self.glance, self.has_problems) {
+            (Glance::DaemonDown, _) => "emblem-unavailable",
+            (_, true) => "emblem-warning",
+            (Glance::Starting | Glance::Unconfigured, false) => "emblem-pause",
+            (Glance::Elsewhere(_), false) => "emblem-symbolic-link",
+            (Glance::Here | Glance::Idle, false) => "",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use linflow_ipc::{ArrangementStatus, PeerStatus, Problem};
+
+    /// Synthetic two-host setup: peer-b (slot 1) left of linux-a (slot 0), slot 2 empty.
+    fn configured(holder: &str) -> Status {
+        let mut s = Status::starting("linux-a");
+        s.lifecycle = "configured".to_owned();
+        s.own_slot = 0;
+        s.problems.clear();
+        s.holder = holder.to_owned();
+        s.device.nb_hosts = 3;
+        s.peers.push(PeerStatus {
+            host_id: "peer-b".to_owned(),
+            slot: 1,
+            last_ip: "192.0.2.10".to_owned(),
+            session: "connected".to_owned(),
+            present: true,
+            ..Default::default()
+        });
+        s.arrangement = ArrangementStatus {
+            known: true,
+            layout: "horizontal".to_owned(),
+            counter: 7,
+            slots: vec![
+                SlotStatus {
+                    host_id: "peer-b".to_owned(),
+                    channel: 1,
+                    keyboard_channel: 1,
+                },
+                SlotStatus {
+                    host_id: "linux-a".to_owned(),
+                    channel: 0,
+                    keyboard_channel: 0,
+                },
+                SlotStatus {
+                    host_id: String::new(),
+                    channel: 2,
+                    keyboard_channel: UNSET,
+                },
+            ],
+            copy_paste: false,
+            drag_drop: false,
+            keyboard_link: true,
+            ctrl_required: true,
+        };
+        s.device_slots = vec![
+            DeviceSlot {
+                slot: 0,
+                paired: true,
+                name: "linux-a".to_owned(),
+                os_type: 3,
+                os_major: 7,
+                os_minor: 3,
+                os_patch: 7,
+            },
+            DeviceSlot {
+                slot: 1,
+                paired: true,
+                name: "peer-b".to_owned(),
+                os_type: 6,
+                os_major: 15,
+                os_minor: 2,
+                os_patch: 0,
+            },
+        ];
+        s
+    }
+
+    #[test]
+    fn daemon_down() {
+        let v = View::from_status(None);
+        assert_eq!(v.glance, Glance::DaemonDown);
+        assert_eq!(v.tray_overlay(), "emblem-unavailable");
+        assert!(v.rows.is_empty());
+    }
+
+    #[test]
+    fn boxes_follow_arrangement_order() {
+        let v = View::from_status(Some(&configured("linux-a")));
+        assert_eq!(v.glance, Glance::Here);
+        let names: Vec<&str> = v.boxes.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["peer-b", "linux-a"]);
+        assert!(v.boxes[1].is_us && v.boxes[1].has_mouse);
+        assert_eq!(v.boxes[0].system, "macOS 15.2");
+        assert_eq!(v.boxes[0].slot, "Slot 2");
+        assert!(!v.vertical);
+    }
+
+    #[test]
+    fn hint_names_the_edge() {
+        let v = View::from_status(Some(&configured("linux-a")));
+        assert_eq!(
+            v.hint,
+            "Hold Ctrl and push past the left edge to reach peer-b."
+        );
+        let v = View::from_status(Some(&configured("peer-b")));
+        assert_eq!(v.summary, "The mouse is on peer-b");
+        assert_eq!(v.tray_overlay(), "emblem-symbolic-link");
+    }
+
+    #[test]
+    fn table_has_every_slot() {
+        let v = View::from_status(Some(&configured("linux-a")));
+        assert_eq!(v.rows.len(), 3);
+        let us = &v.rows[0];
+        assert_eq!((us.slot.as_str(), us.computer.as_str()), ("1", "linux-a"));
+        assert_eq!(us.system, "Linux 7.3");
+        assert_eq!(us.status, "Mouse here");
+        assert!(us.is_us);
+        let peer = &v.rows[1];
+        assert_eq!(peer.computer, "peer-b");
+        assert_eq!(peer.address, "192.0.2.10");
+        assert_eq!(peer.side, "Left");
+        assert_eq!(peer.keyboard, "2");
+        assert_eq!(peer.status, "Connected");
+        assert!(v.rows[2].empty);
+        assert_eq!(v.rows[2].computer, "Empty");
+    }
+
+    #[test]
+    fn paired_slot_outside_flow_is_named() {
+        let mut s = configured("linux-a");
+        s.device_slots.push(DeviceSlot {
+            slot: 2,
+            paired: true,
+            name: "old-laptop".to_owned(),
+            os_type: 1,
+            ..Default::default()
+        });
+        let v = View::from_status(Some(&s));
+        assert_eq!(v.rows[2].computer, "old-laptop");
+        assert_eq!(v.rows[2].status, "Not in Flow");
+        assert_eq!(v.rows[2].system, "Windows");
+    }
+
+    #[test]
+    fn vertical_and_corner_layouts() {
+        let mut s = configured("linux-a");
+        s.arrangement.layout = "vertical".to_owned();
+        let v = View::from_status(Some(&s));
+        assert!(v.vertical);
+        assert_eq!(v.rows[1].side, "Above");
+        s.arrangement.layout = "left-top".to_owned();
+        let v = View::from_status(Some(&s));
+        assert_eq!(v.rows[1].side, "—");
+        assert_eq!(v.hint, "");
+    }
+
+    #[test]
+    fn flags_and_problems() {
+        let mut s = configured("");
+        s.peers[0].session = "none".to_owned();
+        s.peers[0].present = false;
+        s.problems.push(Problem {
+            code: "session_failed".to_owned(),
+            section: "§3.6".to_owned(),
+            host: "peer-b".to_owned(),
+            message: "Connection to peer-b failed".to_owned(),
+        });
+        let v = View::from_status(Some(&s));
+        assert_eq!(
+            v.flags,
+            "Keyboard follows the mouse · Clipboard sharing off · Drag and drop off · Ctrl \
+             required to cross"
+        );
+        assert_eq!(v.rows[1].status, "Offline");
+        assert!(!v.boxes[0].online);
+        assert_eq!(v.tray_overlay(), "emblem-warning");
+    }
+
+    #[test]
+    fn starting_state() {
+        let v = View::from_status(Some(&Status::starting("linux-a")));
+        assert_eq!(v.glance, Glance::Starting);
+        assert!(v.has_problems);
+        assert_eq!(v.rows.len(), 3);
+        assert!(v.boxes.is_empty());
+    }
+}

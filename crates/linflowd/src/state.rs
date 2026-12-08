@@ -29,6 +29,10 @@ pub struct State {
     pub peers: BTreeMap<String, PeerRecord>,
     /// Last arrangement body received, hex (§8.2).
     pub arrangement: Option<String>,
+    /// Each Easy-Switch slot's name and OS as last read from the device (§7.6; cosmetic, for
+    /// the control interface; local policy).
+    #[serde(default)]
+    pub slot_labels: Vec<linflow_ipc::DeviceSlot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

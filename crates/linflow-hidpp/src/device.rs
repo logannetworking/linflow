@@ -266,6 +266,31 @@ impl<T: Transport> Device<T> {
         Ok((String::from_utf8_lossy(&name).into_owned(), max))
     }
 
+    /// Name and OS record of every Easy-Switch slot (0x1815 fn 0, 1, 3, 7; spec §7.6.2,
+    /// §7.6.3). Read-only. A slot whose OS record cannot be read keeps `os: None`
+    /// (the fn 7 layout is [INFERRED]).
+    pub fn host_slots(&mut self) -> Result<Vec<SlotLabel>, HidppError> {
+        let feat = self.call(&Call::HostsGetFeatureInfos)?;
+        let nb = *feat.get(2).ok_or(HidppError::ShortReply)?;
+        let mut out = Vec::with_capacity(usize::from(nb));
+        for host_index in 0..nb {
+            let info = self.call(&Call::HostsGetHostInfo { host_index })?;
+            let paired = info.get(1).is_some_and(|s| *s != 0);
+            let name = self.host_name(host_index).map(|(n, _)| n)?;
+            let os = self
+                .call(&Call::HostsGetOsVersion { host_index })
+                .ok()
+                .and_then(|p| HostOs::from_record(&p, host_index));
+            out.push(SlotLabel {
+                host_index,
+                paired,
+                name,
+                os,
+            });
+        }
+        Ok(out)
+    }
+
     /// Write our own slot's name, idempotently and only if not shorter than the stored one
     /// (shortening semantics are [OPEN], §7.6.2).
     pub fn set_host_name(&mut self, name: &str) -> Result<bool, HidppError> {
@@ -323,8 +348,33 @@ pub struct HostOs {
     pub patch: u16,
 }
 
+/// What the device stores for one Easy-Switch slot (spec §7.6). Cosmetic, not secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotLabel {
+    pub host_index: u8,
+    /// fn 1 status byte non-zero (spec §7.6.2).
+    pub paired: bool,
+    pub name: String,
+    pub os: Option<HostOs>,
+}
+
 impl HostOs {
     pub const LINUX: u8 = 3;
+
+    /// Parse a fn 7 reply for `host_index` (spec §7.6.3 [INFERRED]). `None` if it is short or
+    /// names another slot.
+    pub fn from_record(p: &[u8], host_index: u8) -> Option<Self> {
+        let r: &[u8; 7] = p.get(..7)?.try_into().ok()?;
+        if r[0] != host_index {
+            return None;
+        }
+        Some(Self {
+            os_type: r[1],
+            major: r[2],
+            minor: u16::from_be_bytes([r[3], r[4]]),
+            patch: u16::from_be_bytes([r[5], r[6]]),
+        })
+    }
 
     /// The 7-byte record for slot `host_index`; minor and patch are big-endian.
     pub fn record(&self, host_index: u8) -> [u8; 7] {

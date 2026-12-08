@@ -1,0 +1,29 @@
+[package]
+name = "linflow-gui"
+description = "linflow tray icon and status window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# Slint 1.19 needs 1.95; the daemon crates keep the workspace minimum.
+rust-version = "1.95"
+publish.workspace = true
+
+[dependencies]
+linflow-ipc.workspace = true
+anyhow = "1"
+futures-util = { version = "0.3", default-features = false }
+# async-io, not tokio: Slint 1.19 already builds ksni with async-io, and ksni allows only one.
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+slint = "1.19"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[lints]
+workspace = true
