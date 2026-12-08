@@ -122,6 +122,9 @@ pub struct PolicyConfig {
     /// Report our own keyboard slot in our arrangement entry when we push it (local policy,
     /// see docs/QUESTIONS.md "keyboard_channel"). A macOS owner never filled it in itself.
     pub assert_keyboard_channel: bool,
+    /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
+    /// visible effect [OPEN]).
+    pub write_slot_os: bool,
 }
 
 impl Default for PolicyConfig {
@@ -132,6 +135,7 @@ impl Default for PolicyConfig {
             flow_out: true,
             write_slot_name: true,
             assert_keyboard_channel: true,
+            write_slot_os: true,
         }
     }
 }

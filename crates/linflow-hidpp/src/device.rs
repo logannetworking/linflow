@@ -294,4 +294,61 @@ impl<T: Transport> Device<T> {
         }
         Ok(true)
     }
+
+    /// Write this host's OS record to its own slot (0x1815 fn 7 then fn 8, spec §7.6.3
+    /// [INFERRED; visible effect OPEN]). Idempotent: reads first and writes only if it differs.
+    /// Returns whether it wrote.
+    pub fn set_host_os(&mut self, os: HostOs) -> Result<bool, HidppError> {
+        let feat = self.call(&Call::HostsGetFeatureInfos)?;
+        let current = *feat.get(3).ok_or(HidppError::ShortReply)?;
+        let record = os.record(current);
+        let old = self.call(&Call::HostsGetOsVersion {
+            host_index: current,
+        })?;
+        if old.get(..7) == Some(&record[..]) {
+            return Ok(false);
+        }
+        self.call(&Call::HostsSetOsVersion { record })?;
+        Ok(true)
+    }
+}
+
+/// OS descriptor for a slot (spec §7.6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostOs {
+    /// 1 Windows, 2 Windows Embedded, 3 Linux, 4 ChromeOS, 5 Android, 6 macOS, 0 unknown.
+    pub os_type: u8,
+    pub major: u8,
+    pub minor: u16,
+    pub patch: u16,
+}
+
+impl HostOs {
+    pub const LINUX: u8 = 3;
+
+    /// The 7-byte record for slot `host_index`; minor and patch are big-endian.
+    pub fn record(&self, host_index: u8) -> [u8; 7] {
+        let [mi0, mi1] = self.minor.to_be_bytes();
+        let [pa0, pa1] = self.patch.to_be_bytes();
+        [host_index, self.os_type, self.major, mi0, mi1, pa0, pa1]
+    }
+
+    /// Linux with the version from a kernel release string such as "6.12.3-arch1-1".
+    /// Missing or non-numeric parts become 0.
+    pub fn linux_from_release(release: &str) -> Self {
+        let mut it = release
+            .trim()
+            .split(|c: char| !c.is_ascii_digit())
+            .map(|p| p.parse::<u32>().unwrap_or(0));
+        let mut next = || it.next().unwrap_or(0);
+        let major = u8::try_from(next()).unwrap_or(u8::MAX);
+        let minor = u16::try_from(next()).unwrap_or(u16::MAX);
+        let patch = u16::try_from(next()).unwrap_or(u16::MAX);
+        Self {
+            os_type: Self::LINUX,
+            major,
+            minor,
+            patch,
+        }
+    }
 }

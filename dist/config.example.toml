@@ -30,6 +30,7 @@
 # flow_out = true
 # write_slot_name = true
 # assert_keyboard_channel = true  # report our keyboard slot in our arrangement entry
+# write_slot_os = true            # label our device slot as Linux + kernel version
 
 [flow]
 # backend = "kde"          # or "none"

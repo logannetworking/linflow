@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use linflow_hidpp::enumerate::{Candidate, find_change_host_devices, find_flow_devices};
-use linflow_hidpp::{Device, HidppError, Hidraw, HostInfo};
+use linflow_hidpp::{Device, HidppError, Hidraw, HostInfo, HostOs};
 use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity, DeviceKey, KeyId};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, info, trace, warn};
@@ -46,6 +46,7 @@ enum Cmd {
     },
     SetName(String, Reply<bool>),
     KeyboardSlot(DeviceIdentity, Reply<Option<u8>>),
+    SetOs(HostOs, Reply<bool>),
 }
 
 /// Cheap, cloneable handle to the device thread.
@@ -108,6 +109,11 @@ impl DeviceManager {
         self.ask(|reply| Cmd::KeyboardSlot(kb, reply)).await
     }
 
+    /// Write our OS record to our own slot on the shared device (idempotent).
+    pub async fn set_slot_os(&self, os: HostOs) -> anyhow::Result<bool> {
+        self.ask(|reply| Cmd::SetOs(os, reply)).await
+    }
+
     pub async fn set_slot_name(&self, name: String) -> anyhow::Result<bool> {
         self.ask(|reply| Cmd::SetName(name, reply)).await
     }
@@ -159,6 +165,12 @@ impl Worker {
                 }
                 Cmd::KeyboardSlot(kb, r) => {
                     let _ = r.send(Ok(self.keyboard_slot(kb)));
+                }
+                Cmd::SetOs(os, r) => {
+                    let res = self
+                        .mouse()
+                        .and_then(|h| h.dev.set_host_os(os).map_err(Into::into));
+                    let _ = r.send(res);
                 }
                 Cmd::SetName(name, r) => {
                     let res = self

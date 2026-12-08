@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
+use linflow_hidpp::HostOs;
 use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
 use linflow_proto::entropy::OsEntropy;
@@ -112,6 +113,7 @@ struct Daemon {
     /// Wakes the background device search (cached-key start) before its next 5 s rescan.
     bind_now: Arc<Notify>,
     named_slot: bool,
+    os_slot_done: bool,
     rng: OsEntropy,
     kc_path: PathBuf,
     state_path: PathBuf,
@@ -203,6 +205,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         last_kb_check: Instant::now(),
         bind_now,
         named_slot: false,
+        os_slot_done: false,
         rng: OsEntropy,
         kc_path,
         state_path: state_path.clone(),
@@ -602,19 +605,40 @@ impl Daemon {
         }
     }
 
+    /// Label our own device slot (0x1815, cosmetic, §7.6): host name, then OS record. Each is
+    /// retried on later device activity until it succeeds once.
     async fn maybe_name_slot(&mut self) {
-        if self.named_slot || !self.core.cfg.policy.write_slot_name {
-            return;
-        }
-        let Some(name) = short_hostname() else { return };
-        match self.dm.set_slot_name(name).await {
-            Ok(written) => {
-                self.named_slot = true;
-                if written {
-                    info!("wrote this host's name to its device slot (0x1815)");
+        let policy = &self.core.cfg.policy;
+        if !self.named_slot && policy.write_slot_name {
+            if let Some(name) = short_hostname() {
+                match self.dm.set_slot_name(name).await {
+                    Ok(written) => {
+                        self.named_slot = true;
+                        if written {
+                            info!("wrote this host's name to its device slot (0x1815)");
+                        }
+                    }
+                    Err(e) => debug!("slot naming skipped: {e:#}"),
                 }
             }
-            Err(e) => debug!("slot naming skipped: {e:#}"),
+        }
+        if !self.os_slot_done && self.core.cfg.policy.write_slot_os {
+            let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+            let os = HostOs::linux_from_release(&release);
+            match self.dm.set_slot_os(os).await {
+                Ok(written) => {
+                    self.os_slot_done = true;
+                    if written {
+                        info!(
+                            major = os.major,
+                            minor = os.minor,
+                            patch = os.patch,
+                            "wrote this host's OS (Linux) to its device slot (0x1815 fn 8)"
+                        );
+                    }
+                }
+                Err(e) => debug!("slot OS write skipped: {e:#}"),
+            }
         }
     }
 }

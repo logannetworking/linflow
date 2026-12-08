@@ -11,5 +11,5 @@ pub mod report;
 pub mod transport;
 
 pub use call::{Call, Forbidden, check_allowed};
-pub use device::{Device, FirmwareInfo, HidppError, HostInfo};
+pub use device::{Device, FirmwareInfo, HidppError, HostInfo, HostOs};
 pub use transport::{Hidraw, MockTransport, Transport};

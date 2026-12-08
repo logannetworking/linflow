@@ -299,3 +299,41 @@ fn unsupported_feature_reported() {
     let mut d = sim_device();
     assert!(!d.has_feature(0x1815).unwrap());
 }
+
+/// Simulated device with 0x1815 at index 0x0b (as in the §7.6.3 vector), current host 0, and
+/// an empty OS record for slot 0.
+fn sim_hosts(req: &[u8]) -> Vec<Vec<u8>> {
+    let mut reply = vec![0u8; 20];
+    reply[..4].copy_from_slice(&req[..4]);
+    reply[0] = 0x11;
+    match (req[2], req[3] >> 4) {
+        (0, 0) if u16::from_be_bytes([req[4], req[5]]) == 0x1815 => reply[4] = 0x0b,
+        (0x0b, 0) => reply[4..8].copy_from_slice(&[0x03, 3, 0, 0]), // caps, nb, -, current=0
+        (0x0b, 7) => reply[4] = req[4],                             // host_index, rest 0
+        (0x0b, 8) => {}
+        _ => return vec![],
+    }
+    vec![reply]
+}
+
+#[test]
+fn sec_7_6_3_os_record_written_once_matching_vector() {
+    let mut d = Device::new(
+        MockTransport {
+            responder: Some(sim_hosts),
+            ..Default::default()
+        },
+        1,
+    );
+    let os = linflow_hidpp::HostOs::linux_from_release("6.12.3-arch1-1");
+    assert!(d.set_host_os(os).unwrap());
+    assert_eq!(
+        d.mock_written().last().unwrap(),
+        &hex(&["ch7_hidpp", "1815_setHostOSVersion_linux_6_12_3"])
+    );
+    // Release parsing edge cases.
+    let o = linflow_hidpp::HostOs::linux_from_release("7.3.7-2-cachyos");
+    assert_eq!((o.major, o.minor, o.patch), (7, 3, 7));
+    let o = linflow_hidpp::HostOs::linux_from_release("6.1");
+    assert_eq!((o.major, o.minor, o.patch), (6, 1, 0));
+}
