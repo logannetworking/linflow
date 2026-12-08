@@ -9,12 +9,10 @@ post_install() {
        ufw:        sudo ufw allow from 192.168.1.0/24 to any app linflow
        firewalld:  sudo firewall-cmd --permanent --add-service=linflow && sudo firewall-cmd --reload
 
-  2. Device access: a udev rule was installed. Replug the Logitech receiver (or log out and in).
-
-  3. Start linflow in your desktop session:
+  2. Start linflow in your desktop session:
        systemctl --user enable --now linflowd
 
-  4. Switch the mouse to this computer once (Easy-Switch). Then on the other computer:
+  3. Switch the mouse to this computer once (Easy-Switch). Then on the other computer:
      Logi Options+ -> Flow -> add a computer.
 
   Status:  linflowd status        Logs:  journalctl --user -u linflowd -f
