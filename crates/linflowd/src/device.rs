@@ -11,7 +11,7 @@ use linflow_hidpp::enumerate::{Candidate, find_change_host_devices, find_flow_de
 use linflow_hidpp::{Device, HidppError, Hidraw, HostInfo};
 use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity, DeviceKey, KeyId};
 use tokio::sync::{mpsc, oneshot};
-use tracing::{debug, info, warn};
+use tracing::{debug, info, trace, warn};
 
 use crate::config::DeviceConfig;
 
@@ -297,7 +297,7 @@ impl Worker {
                 return;
             }
         }
-        debug!(
+        trace!(
             devid = format_args!("{:#010x}", kb_id.devid),
             "linked keyboard not on this host"
         );

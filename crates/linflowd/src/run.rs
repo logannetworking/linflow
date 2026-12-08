@@ -16,8 +16,8 @@ use linflow_proto::packets::{DiscoveryPacket, InitiateFlow, SetCurrentHost};
 use linflow_proto::session::{
     DeviceInner, GlobalInner, SessionPacket, open_device_frame, seal_device_frame, wrap_device_data,
 };
-use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tokio::sync::{Notify, mpsc};
+use tracing::{debug, info, trace, warn};
 
 use crate::config::Config;
 use crate::core::{Action, Core, valid_own_host_id};
@@ -109,6 +109,8 @@ struct Daemon {
     nb_hosts: Option<u8>,
     last_slot_check: Instant,
     last_kb_check: Instant,
+    /// Wakes the background device search (cached-key start) before its next 5 s rescan.
+    bind_now: Arc<Notify>,
     named_slot: bool,
     rng: OsEntropy,
     kc_path: PathBuf,
@@ -135,11 +137,13 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         })
     });
     let (dev_tx, mut dev_rx) = mpsc::unbounded_channel::<Found>();
+    let bind_now = Arc::new(Notify::new());
     let (key, ready) = match cached {
         Some(k) => {
             info!(key_id = ?k.key_id, "using cached device key; the mouse need not be on this host");
             let dm2 = dm.clone();
             let st = state.clone();
+            let wake = bind_now.clone();
             tokio::spawn(async move {
                 // Bind the device for switching / slot reads once it shows up.
                 loop {
@@ -151,7 +155,8 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
                             return;
                         }
                     }
-                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    // Rescan every 5 s, or at once when the mouse shows activity here.
+                    let _ = tokio::time::timeout(Duration::from_secs(5), wake.notified()).await;
                 }
             });
             (Arc::new(k), None)
@@ -196,6 +201,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         nb_hosts: None,
         last_slot_check: Instant::now(),
         last_kb_check: Instant::now(),
+        bind_now,
         named_slot: false,
         rng: OsEntropy,
         kc_path,
@@ -431,6 +437,9 @@ impl Daemon {
 
     async fn on_initiate_flow(&mut self, host: &str, f: &InitiateFlow) {
         info!(peer = %host, edge = f.edge, position = f.position, "flow in");
+        if self.nb_hosts.is_none() {
+            self.bind_now.notify_one(); // the mouse just arrived: bind it now
+        }
         let acts = self
             .flow
             .on_initiate_flow(host, f, self.core.own_slot, Instant::now());
@@ -440,6 +449,9 @@ impl Daemon {
     async fn on_desktop(&mut self, ev: DesktopEvent) {
         match ev {
             DesktopEvent::LocalActivity => {
+                if self.nb_hosts.is_none() {
+                    self.bind_now.notify_one(); // mouse is here but not bound yet
+                }
                 self.flow.on_local_device_activity();
                 if self.last_slot_check.elapsed() > Duration::from_secs(30) {
                     self.last_slot_check = Instant::now();
@@ -585,7 +597,7 @@ impl Daemon {
                 let acts = self.core.set_own_keyboard_slot(kb, slot);
                 self.exec(acts).await;
             }
-            Ok(None) => debug!("linked keyboard not on this host; keyboard slot unknown"),
+            Ok(None) => trace!("linked keyboard not on this host; keyboard slot unknown"),
             Err(e) => debug!("keyboard slot read failed: {e:#}"),
         }
     }

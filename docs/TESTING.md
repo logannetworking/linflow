@@ -79,6 +79,4 @@ See `dist/linflowd.service` (user unit). `cargo install --path crates/linflowd` 
   login and waits for the mouse; after one visit of the mouse and "add a computer" on the peer, it
   works with no other manual steps.
 - Removal from the peer's Flow setup (step 6).
-- Crossing back to the peer within ~5 s of the mouse arriving (fails today: the device is bound by
-  a 5 s rescan).
 - Two identical mice on one host (edge detection may watch the wrong one).
