@@ -108,6 +108,7 @@ struct Daemon {
     sess_tx: mpsc::UnboundedSender<(String, SessEvent)>,
     nb_hosts: Option<u8>,
     last_slot_check: Instant,
+    last_kb_check: Instant,
     named_slot: bool,
     rng: OsEntropy,
     kc_path: PathBuf,
@@ -194,6 +195,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         sess_tx,
         nb_hosts: None,
         last_slot_check: Instant::now(),
+        last_kb_check: Instant::now(),
         named_slot: false,
         rng: OsEntropy,
         kc_path,
@@ -446,6 +448,17 @@ impl Daemon {
                         self.exec(acts).await;
                     }
                     self.maybe_name_slot().await;
+                    self.check_keyboard_slot().await;
+                }
+            }
+            DesktopEvent::KeyboardActivity => {
+                // The keyboard is awake right now: a good moment to read its slot (it answers
+                // HID++ only while awake). Re-check at most once a minute once known.
+                let due = self.core.state.own_keyboard.is_none()
+                    || self.last_kb_check.elapsed() > Duration::from_secs(60);
+                if due {
+                    self.last_kb_check = Instant::now();
+                    self.check_keyboard_slot().await;
                 }
             }
             DesktopEvent::EdgeHit { edge, position } => {
@@ -547,7 +560,34 @@ impl Daemon {
         info!(slot, nb_hosts = f.host_info.nb_hosts, key_id = ?self.key.key_id, "device ready");
         self.flow.on_local_device_activity(); // the scan just reached it on our receiver
         self.maybe_name_slot().await;
+        self.check_keyboard_slot().await;
         Ok(())
+    }
+
+    /// Read our slot on the linked keyboard (if it is on this host) and report it (local policy,
+    /// `policy.assert_keyboard_channel`).
+    async fn check_keyboard_slot(&mut self) {
+        if !self.core.cfg.policy.assert_keyboard_channel {
+            return;
+        }
+        let Some(a) = self.core.state.arrangement() else {
+            return;
+        };
+        if !a.keyboard_link() || a.keyboard_id == 0 {
+            return;
+        }
+        let kb = DeviceIdentity {
+            devid: a.keyboard_id,
+            serial: a.keyboard_serial,
+        };
+        match self.dm.keyboard_slot(kb).await {
+            Ok(Some(slot)) => {
+                let acts = self.core.set_own_keyboard_slot(kb, slot);
+                self.exec(acts).await;
+            }
+            Ok(None) => debug!("linked keyboard not on this host; keyboard slot unknown"),
+            Err(e) => debug!("keyboard slot read failed: {e:#}"),
+        }
     }
 
     async fn maybe_name_slot(&mut self) {

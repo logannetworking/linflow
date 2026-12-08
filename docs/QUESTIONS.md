@@ -32,3 +32,15 @@ Answers must come back as spec updates (with evidence labels), not as code or in
 12. **§6.4** What a native holder does when the peer behind an edge is not connected.
 13. **§8.5** Native rule for which configured peer dials on reconnect (relevant only if we ever
     act as responder).
+
+## Answered
+
+- **§5.6.1 / §6.9 `keyboard_channel` (2026-12-08).** The owner fills it in for every host and
+  distributes it in the SettingsPacket. UNSET on a named host means the owner hasn't bound that
+  host's keyboard; the fix is configuring it on the owner, not a client protocol path. A live capture
+  with a VM owner showed Linux's entry set (0). Seen live with a macOS owner: Linux's entry stayed
+  UNSET, and the keyboard did not follow Mac→Linux. Linux→Mac worked (we switch it ourselves). Still
+  [OPEN]: which machine sends the keyboard's 0x1814 switch on a handoff.
+  Decision (2026-12-08): since the macOS owner UI has no per-host keyboard slot, linflowd reads its
+  own slot from the keyboard (0x1814 fn 0) and fills its own entry's `keyboard_channel` in its
+  push (`policy.assert_keyboard_channel`, default on). Deviates from the §6.9 [INFERRED] advice.

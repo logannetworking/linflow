@@ -14,4 +14,6 @@ pub enum DesktopEvent {
     EdgeHit { edge: Edge, position: f32 },
     /// Input from the shared mouse arrived on this host (§6.5.0: we hold it).
     LocalActivity,
+    /// A key was typed on a Logitech keyboard on this host: it is awake and answers HID++ now.
+    KeyboardActivity,
 }

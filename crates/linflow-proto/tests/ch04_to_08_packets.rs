@@ -252,25 +252,32 @@ fn sec_5_6_1a_locate_by_host_id_only() {
 fn sec_5_6_4_correction() {
     let a = settings();
     // Our channel already correct, sharing already off → nothing to push.
-    assert_eq!(a.correction("hostB", 0, true), None);
+    assert_eq!(a.correction("hostB", 0, None, true), None);
     // Wrong channel recorded for us → corrected, counter + 1, header unchanged.
     let mut wrong = a.clone();
     wrong.slots[0].channel = 2;
     wrong.copy_paste = 1;
-    let c = wrong.correction("hostB", 0, true).unwrap();
+    let c = wrong.correction("hostB", 0, None, true).unwrap();
     assert_eq!(c.slots[0].channel, 0);
     assert_eq!(c.copy_paste, 0);
     assert_eq!(c.counter, 8);
     assert_eq!(c.channel, wrong.channel);
     assert_eq!(c.slots[1], wrong.slots[1]);
     // Never claim a channel another named entry holds.
-    assert_eq!(a.correction("hostB", 1, true), None);
+    assert_eq!(a.correction("hostB", 1, None, true), None);
     // No entry → no push.
-    assert_eq!(a.correction("hostZ", 0, true), None);
+    assert_eq!(a.correction("hostZ", 0, None, true), None);
     // Counter wraps.
     let mut w = wrong.clone();
     w.counter = u32::MAX;
-    assert_eq!(w.correction("hostB", 0, true).unwrap().counter, 0);
+    assert_eq!(w.correction("hostB", 0, None, true).unwrap().counter, 0);
+    // Own keyboard slot (local policy): fills only our entry's keyboard_channel.
+    let mut unset = a.clone();
+    unset.slots[0].keyboard_channel = u32::MAX;
+    let c = unset.correction("hostB", 0, Some(0), true).unwrap();
+    assert_eq!(c.slots[0].keyboard_channel, 0);
+    assert_eq!(c.slots[1], unset.slots[1]);
+    assert_eq!(c.counter, unset.counter + 1);
 }
 
 #[test]

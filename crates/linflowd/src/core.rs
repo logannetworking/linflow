@@ -17,7 +17,7 @@ use linflow_proto::packets::{
 use tracing::{info, warn};
 
 use crate::config::{AddTrigger, Config};
-use crate::state::{PeerRecord, State};
+use crate::state::{KeyboardSlot, PeerRecord, State};
 
 /// Something the I/O layer must do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +122,64 @@ impl Core {
 
     fn own_channel(&self) -> Option<u32> {
         self.own_slot.map(u32::from)
+    }
+
+    /// Our keyboard slot to report in our entry of `a`: only if policy allows, `a` links a
+    /// keyboard, and it is the keyboard we read the slot from.
+    fn own_keyboard(&self, a: &Arrangement) -> Option<u32> {
+        if !self.cfg.policy.assert_keyboard_channel || !a.keyboard_link() {
+            return None;
+        }
+        let k = self.state.own_keyboard?;
+        (k.devid == a.keyboard_id && k.serial == a.keyboard_serial).then_some(u32::from(k.slot))
+    }
+
+    /// Slot read from the linked keyboard `kb` while it is on this host. If it changed, persist
+    /// it and push a corrected arrangement now to every peer we are listed with.
+    pub fn set_own_keyboard_slot(&mut self, kb: DeviceIdentity, slot: u8) -> Vec<Action> {
+        let rec = KeyboardSlot {
+            devid: kb.devid,
+            serial: kb.serial,
+            slot,
+        };
+        if self.state.own_keyboard == Some(rec) {
+            return vec![];
+        }
+        info!(slot, "own keyboard slot learned");
+        self.state.own_keyboard = Some(rec);
+        let mut out = vec![Action::Persist];
+        let (Some(own), Some(a)) = (self.own_channel(), self.state.arrangement()) else {
+            return out;
+        };
+        let Some(c) = a.correction(
+            &self.host_id,
+            own,
+            self.own_keyboard(&a),
+            !self.cfg.policy.allow_sharing,
+        ) else {
+            return out;
+        };
+        let hosts: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.present)
+            .map(|(h, _)| h.clone())
+            .collect();
+        if hosts.is_empty() {
+            return out;
+        }
+        info!(
+            counter = c.counter,
+            "pushing arrangement with our keyboard slot"
+        );
+        self.state.set_arrangement(&c);
+        for host in hosts {
+            out.push(Action::PushSettings {
+                host,
+                arrangement: c.clone(),
+            });
+        }
+        out
     }
 
     fn announce(&self, flag: u8, port: u16) -> Option<Announce> {
@@ -465,9 +523,12 @@ impl Core {
             }
             if need_push {
                 if let Some(own) = self.own_channel() {
-                    if let Some(c) =
-                        a.correction(&self.host_id, own, !self.cfg.policy.allow_sharing)
-                    {
+                    if let Some(c) = a.correction(
+                        &self.host_id,
+                        own,
+                        self.own_keyboard(a),
+                        !self.cfg.policy.allow_sharing,
+                    ) {
                         info!(
                             counter = c.counter,
                             "pushing corrected arrangement (§5.6.4)"
@@ -714,6 +775,39 @@ mod tests {
                 .iter()
                 .any(|x| matches!(x, Action::Dial { .. }))
         );
+    }
+
+    #[test]
+    fn keyboard_slot_learned_pushes_once() {
+        let (mut c, _) = added_and_connected();
+        let mut present = settings("present");
+        present.slots[0].keyboard_channel = u32::MAX;
+        c.on_settings("hostA", &present);
+        let kb = DeviceIdentity {
+            devid: present.keyboard_id,
+            serial: present.keyboard_serial,
+        };
+        let a = c.set_own_keyboard_slot(kb, 0);
+        let pushed = a
+            .iter()
+            .find_map(|x| match x {
+                Action::PushSettings { host, arrangement } => {
+                    Some((host.clone(), arrangement.clone()))
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(pushed.0, "hostA");
+        assert_eq!(pushed.1.slots[0].keyboard_channel, 0);
+        assert_eq!(pushed.1.slots[1], present.slots[1]);
+        assert_eq!(c.state.own_keyboard.map(|k| k.slot), Some(0));
+        // Same value again: nothing.
+        assert!(c.set_own_keyboard_slot(kb, 0).is_empty());
+        // A different keyboard in the arrangement: our old slot is not reported.
+        let mut other = present.clone();
+        other.keyboard_id ^= 1;
+        assert_eq!(c.own_keyboard(&other), None);
+        assert_eq!(c.own_keyboard(&present), Some(0));
     }
 
     #[test]

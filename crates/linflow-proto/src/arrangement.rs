@@ -265,10 +265,18 @@ impl Arrangement {
     }
 
     /// The corrected arrangement to push back, if one is needed (§5.6.4):
-    /// our entry's channel set to `own_channel`, and (by default policy) clipboard and
+    /// our entry's channel set to `own_channel`, its `keyboard_channel` set to `own_keyboard` when
+    /// known (local policy: each host reports its own keyboard slot), and (by default policy)
+    /// clipboard and
     /// drag-drop forced off. Counter + 1. Header fields unchanged. Returns `None` if no change is
     /// needed, if we have no entry, or if our host id is in conflict.
-    pub fn correction(&self, own: &str, own_channel: u32, force_sharing_off: bool) -> Option<Self> {
+    pub fn correction(
+        &self,
+        own: &str,
+        own_channel: u32,
+        own_keyboard: Option<u32>,
+        force_sharing_off: bool,
+    ) -> Option<Self> {
         let Located::At(k) = self.locate(own) else {
             return None;
         };
@@ -283,6 +291,9 @@ impl Arrangement {
         }
         let mut next = self.clone();
         next.slots[k].channel = own_channel;
+        if let Some(kb) = own_keyboard {
+            next.slots[k].keyboard_channel = kb;
+        }
         if force_sharing_off {
             next.copy_paste = 0;
             next.drag_drop = 0;

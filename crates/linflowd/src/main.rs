@@ -131,7 +131,7 @@ async fn probe(cfg: &config::Config, verbose: bool) -> anyhow::Result<()> {
         }
     }
     let dm = device::DeviceManager::spawn(cfg.device.clone());
-    let found = dm.scan().await?;
+    let found = scan_awake(&dm, 20).await?;
     if found.is_empty() {
         println!("No Flow-capable device answered on this host.");
         println!("Switch the mouse to this computer (Easy-Switch) and retry.");
@@ -171,7 +171,7 @@ async fn probe(cfg: &config::Config, verbose: bool) -> anyhow::Result<()> {
 
 async fn listen(cfg: &config::Config, secs: u64) -> anyhow::Result<()> {
     let dm = device::DeviceManager::spawn(cfg.device.clone());
-    let found = dm.scan().await?;
+    let found = scan_awake(&dm, 20).await?;
     anyhow::ensure!(
         !found.is_empty(),
         "no Flow device on this host: switch the mouse here and retry"
@@ -233,7 +233,7 @@ async fn dial(cfg: &config::Config, ip: Ipv4Addr, secs: u64) -> anyhow::Result<(
     let mut st = state::State::load(&state::State::path())?;
     let host_id = run::resolve_host_id(cfg, &mut st)?;
     let dm = device::DeviceManager::spawn(cfg.device.clone());
-    let found = dm.scan().await?;
+    let found = scan_awake(&dm, 20).await?;
     let f = found
         .first()
         .context("no Flow device on this host: switch the mouse here and retry")?;
@@ -323,10 +323,42 @@ fn status() -> anyhow::Result<()> {
         );
     }
     if let Some(a) = st.arrangement() {
-        println!("arrangement counter {} layout {:?}", a.counter, a.layout);
+        println!(
+            "arrangement counter {} layout {:?} owner slot {} ctrl {} copy_paste {} drag_drop {}",
+            a.counter, a.layout, a.channel, a.ctrl_key, a.copy_paste, a.drag_drop
+        );
+        println!(
+            "  keyboard link {} keyboard {:#010x}/{:#010x}",
+            a.keyboard_link, a.keyboard_id, a.keyboard_serial
+        );
         for (i, s) in a.slots.iter().enumerate() {
-            println!("  [{i}] {:?} slot {}", s.host_id, s.channel);
+            let kb = s
+                .keyboard_channel()
+                .map_or_else(|| "UNSET".to_owned(), |c| c.to_string());
+            println!(
+                "  [{i}] {:?} slot {} keyboard slot {kb} enabled {}",
+                s.host_id, s.channel, s.enabled
+            );
         }
     }
     Ok(())
+}
+
+/// Scan until a Flow device answers (a sleeping Bolt mouse drops its link), at most `secs`.
+async fn scan_awake(dm: &device::DeviceManager, secs: u64) -> anyhow::Result<Vec<device::Found>> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let mut told = false;
+    loop {
+        let found = dm.scan().await?;
+        if !found.is_empty() || std::time::Instant::now() >= deadline {
+            return Ok(found);
+        }
+        if !told {
+            told = true;
+            println!(
+                "no Flow device answered yet: move the mouse to wake it (waiting up to {secs}s)"
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
 }

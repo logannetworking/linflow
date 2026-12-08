@@ -92,6 +92,17 @@ pub struct Candidate {
 /// Probe every node for Flow-capable devices. Only devices currently on this host answer.
 /// Uses a short timeout; receivers answer an empty slot with an immediate HID++ 1.0 error.
 pub fn find_flow_devices() -> Vec<Candidate> {
+    find_with(|dev| {
+        Ok(dev.has_feature(FEATURE_CRYPTO_IDENTIFIER)? && dev.has_feature(FEATURE_CHANGE_HOST)?)
+    })
+}
+/// Probe every node for devices with 0x1814 (Easy-Switch), e.g. a linked keyboard that is not
+/// itself Flow-capable (spec §7.7). Only devices currently on this host answer.
+pub fn find_change_host_devices() -> Vec<Candidate> {
+    find_with(|dev| dev.has_feature(FEATURE_CHANGE_HOST))
+}
+
+fn find_with(pred: impl Fn(&mut Device<Hidraw>) -> Result<bool, HidppError>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for node in hidpp_nodes() {
         let indices: Vec<u8> = if node.is_receiver() {
@@ -104,8 +115,9 @@ pub fn find_flow_devices() -> Vec<Candidate> {
                 break;
             };
             let mut dev = Device::new(t, idx);
-            dev.set_timeout(Duration::from_millis(250));
-            if probe(&mut dev).unwrap_or(false) {
+            dev.set_timeout(PROBE_TIMEOUT);
+            let ok = dev.ping().and_then(|()| pred(&mut dev)).unwrap_or(false);
+            if ok {
                 out.push(Candidate {
                     node: node.clone(),
                     device_index: idx,
@@ -130,7 +142,7 @@ pub fn scan_report() -> Vec<(HidrawNode, u8, Result<bool, HidppError>)> {
                 .map_err(HidppError::from)
                 .and_then(|t| {
                     let mut dev = Device::new(t, idx);
-                    dev.set_timeout(Duration::from_millis(250));
+                    dev.set_timeout(PROBE_TIMEOUT);
                     probe(&mut dev)
                 });
             out.push((node.clone(), idx, res));
@@ -138,6 +150,9 @@ pub fn scan_report() -> Vec<(HidrawNode, u8, Result<bool, HidppError>)> {
     }
     out
 }
+
+/// Per-request wait while probing. Bolt devices waking from sleep can need ~1 s (local policy).
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 fn probe(dev: &mut Device<Hidraw>) -> Result<bool, HidppError> {
     dev.ping()?;

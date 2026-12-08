@@ -19,6 +19,10 @@ pub struct State {
     pub host_id: Option<String>,
     /// Last own slot read from the device (§7.5.1 step 3).
     pub own_slot: Option<u8>,
+    /// Our slot on the linked keyboard, read from that keyboard while it is on this host. Only
+    /// reported while the arrangement links this same keyboard.
+    #[serde(default)]
+    pub own_keyboard: Option<KeyboardSlot>,
     /// Shared device identity (not secret).
     pub device: Option<StoredDevice>,
     /// Peer table keyed by host id (§8.2).
@@ -151,4 +155,12 @@ mod tests {
         assert_eq!(mode, 0o600);
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// Our slot on a specific keyboard (local policy, see docs/QUESTIONS.md "keyboard_channel").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardSlot {
+    pub devid: u32,
+    pub serial: u32,
+    pub slot: u8,
 }

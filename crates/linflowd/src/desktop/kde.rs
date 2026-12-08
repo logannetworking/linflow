@@ -131,6 +131,7 @@ impl Kde {
         let keyboards = Arc::new(Mutex::new(open_keyboards()));
         let (place_tx, place_rx) = mpsc::unbounded_channel();
         tokio::spawn(placement_task(cfg.clone(), shared.clone(), moved, place_rx));
+        tokio::spawn(keyboard_task(events.clone()));
         tokio::spawn(mouse_task(cfg, wpid, shared.clone(), events));
         Ok(Self {
             place_tx,
@@ -206,15 +207,18 @@ async fn load_kwin_script(conn: &zbus::Connection) -> anyhow::Result<()> {
     if id < 0 {
         bail!("KWin refused the script (id {id})");
     }
+    // Not `/Scripting/Script{id}.run`: KWin reuses ids after unloads, while the old D-Bus
+    // object keeps the path, so `run` can hit a dead instance and the new script never starts
+    // (seen live on Plasma 6). `start` runs every loaded-but-not-running script.
     conn.call_method(
         Some("org.kde.KWin"),
-        format!("/Scripting/Script{id}").as_str(),
-        Some("org.kde.kwin.Script"),
-        "run",
+        "/Scripting",
+        Some("org.kde.kwin.Scripting"),
+        "start",
         &(),
     )
     .await
-    .context("KWin script run")?;
+    .context("KWin script start")?;
     info!("KWin script loaded");
     Ok(())
 }
@@ -428,5 +432,46 @@ async fn placement_task(
             }
         }
         debug!(?edge, position, "placement done");
+    }
+}
+
+/// Report typing on Logitech keyboards (throttled), so the daemon can talk to the keyboard over
+/// HID++ while it is awake. Only the fact that a key was pressed is reported, never which key.
+async fn keyboard_task(events: mpsc::UnboundedSender<DesktopEvent>) {
+    let nodes: Vec<evdev::Device> = evdev::enumerate()
+        .map(|(_, d)| d)
+        .filter(|d| {
+            d.input_id().vendor() == 0x046d
+                && d.supported_keys()
+                    .is_some_and(|k| k.contains(KeyCode::KEY_A))
+        })
+        .collect();
+    if nodes.is_empty() {
+        debug!("no Logitech keyboard input node; keyboard activity not tracked");
+        return;
+    }
+    let (tx, mut rx) = mpsc::unbounded_channel::<()>();
+    for d in nodes {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let Ok(mut stream) = d.into_event_stream() else {
+                return;
+            };
+            while let Ok(ev) = stream.next_event().await {
+                if ev.event_type() == EventType::KEY && tx.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    drop(tx);
+    let mut last = Instant::now() - Duration::from_secs(10);
+    while rx.recv().await.is_some() {
+        if last.elapsed() >= Duration::from_secs(2) {
+            last = Instant::now();
+            if events.send(DesktopEvent::KeyboardActivity).is_err() {
+                return;
+            }
+        }
     }
 }

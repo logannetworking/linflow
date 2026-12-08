@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
-use linflow_hidpp::enumerate::{Candidate, find_flow_devices};
+use linflow_hidpp::enumerate::{Candidate, find_change_host_devices, find_flow_devices};
 use linflow_hidpp::{Device, HidppError, Hidraw, HostInfo};
 use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity, DeviceKey, KeyId};
 use tokio::sync::{mpsc, oneshot};
@@ -45,6 +45,7 @@ enum Cmd {
         reply: Reply<()>,
     },
     SetName(String, Reply<bool>),
+    KeyboardSlot(DeviceIdentity, Reply<Option<u8>>),
 }
 
 /// Cheap, cloneable handle to the device thread.
@@ -102,6 +103,11 @@ impl DeviceManager {
         .await
     }
 
+    /// The linked keyboard's current slot, if it is on this host now (0x1814 fn 0).
+    pub async fn keyboard_slot(&self, kb: DeviceIdentity) -> anyhow::Result<Option<u8>> {
+        self.ask(|reply| Cmd::KeyboardSlot(kb, reply)).await
+    }
+
     pub async fn set_slot_name(&self, name: String) -> anyhow::Result<bool> {
         self.ask(|reply| Cmd::SetName(name, reply)).await
     }
@@ -150,6 +156,9 @@ impl Worker {
                     reply,
                 } => {
                     let _ = reply.send(self.switch(channel, keyboard));
+                }
+                Cmd::KeyboardSlot(kb, r) => {
+                    let _ = r.send(Ok(self.keyboard_slot(kb)));
                 }
                 Cmd::SetName(name, r) => {
                     let res = self
@@ -231,6 +240,9 @@ impl Worker {
             bail!("mouse switch failed: {e}");
         }
         if let Some((kb_id, kb_channel)) = keyboard {
+            if !self.handles.iter().any(|h| h.identity == kb_id) {
+                self.find_keyboard(kb_id);
+            }
             match self.handles.iter_mut().find(|h| h.identity == kb_id) {
                 Some(kb) => {
                     if kb.dev.prepare_switch().is_ok() {
@@ -245,6 +257,50 @@ impl Worker {
             }
         }
         Ok(())
+    }
+
+    /// The linked keyboard's current slot, if it answers on this host now.
+    fn keyboard_slot(&mut self, kb_id: DeviceIdentity) -> Option<u8> {
+        if !self.handles.iter().any(|h| h.identity == kb_id) {
+            self.find_keyboard(kb_id);
+        }
+        let kb = self.handles.iter_mut().find(|h| h.identity == kb_id)?;
+        kb.dev.host_info().ok().map(|i| i.current_host)
+    }
+
+    /// Find the linked keyboard among Easy-Switch devices on this host (it need not be
+    /// Flow-capable, §7.7) by the identity the arrangement names, and keep a handle to it.
+    fn find_keyboard(&mut self, kb_id: DeviceIdentity) {
+        for c in find_change_host_devices() {
+            if self.handles.iter().any(|h| h.candidate == c) {
+                continue;
+            }
+            let Ok(t) = Hidraw::open(&c.node.path) else {
+                continue;
+            };
+            let mut dev = Device::new(t, c.device_index);
+            dev.set_timeout(Duration::from_millis(500));
+            let Ok(fw) = dev.firmware_info() else {
+                continue;
+            };
+            let identity = DeviceIdentity::from_firmware(fw.transport, fw.wpid(), fw.unit_id);
+            if identity != kb_id {
+                continue;
+            }
+            if dev.prepare_switch().is_ok() {
+                info!(index = c.device_index, "linked keyboard found");
+                self.handles.push(Handle {
+                    candidate: c,
+                    identity,
+                    dev,
+                });
+                return;
+            }
+        }
+        debug!(
+            devid = format_args!("{:#010x}", kb_id.devid),
+            "linked keyboard not on this host"
+        );
     }
 }
 
