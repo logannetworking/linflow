@@ -2,6 +2,10 @@
 # Arch / CachyOS package for linflow, built from git.
 # Local build from this checkout:  cd packaging/arch && makepkg -si
 # Before publishing to the AUR: point source= at the public repository and set url=.
+# udev: pacman's 35-systemd-udev-reload hook reloads and re-triggers devices, so no udevadm call
+# here. Future .deb/.rpm postinst scripts must run `udevadm control --reload` and
+# `udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input
+# --subsystem-match=misc` themselves.
 
 pkgname=linflow-git
 pkgver=r0
