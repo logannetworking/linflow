@@ -44,3 +44,39 @@ Answers must come back as spec updates (with evidence labels), not as code or in
   Decision (2026-12-08): since the macOS owner UI has no per-host keyboard slot, linflowd reads its
   own slot from the keyboard (0x1814 fn 0) and fills its own entry's `keyboard_channel` in its
   push (`policy.assert_keyboard_channel`, default on). Deviates from the §6.9 [INFERRED] advice.
+
+## Live findings, 2026-12-08 (for the analysis side)
+
+Peer: Logi Options+ on **macOS** (the spec's captures are from Windows peers). Linux: KDE Plasma 6
+Wayland, Bolt receiver with a Flow mouse (wpid b034) and a linked keyboard (wpid b378). About 4 h of
+sessions. Raw logs are local only; nothing below contains secrets.
+
+- **Whole protocol matched a macOS owner.** Discovery (InitiateDiscovery and Beacon with flag 1,
+  Beacon port 59870), handshake, ClientDeviceConnect/ServerDeviceConnect, SettingsPacket,
+  InitiateFlow/SetCurrentHost, removal: all as specified, no changes needed.
+- **Q2 (§8.4, add trigger).** The flag-1 Ping add trigger fired twice, both times with
+  "add a computer" open on the Mac: the first add, and 8 s after a removal. It never fired at other
+  times, including the 8 s unconfigured window after the removal. Weak evidence that it is safe.
+- **Q3 (§5.6.4, non-owner push).** Pushes with counter + 1 that changed only our own entry
+  (`channel`, `keyboard_channel`) and forced `copy_paste`/`drag_drop` off were kept. After a
+  reconnect the owner re-sent our pushed body unchanged (same counter). No conflicts seen.
+- **`keyboard_channel` (§5.6.1, §6.9).** The macOS owner set its own entry's `keyboard_channel` but
+  left Linux's UNSET through 10+ arrangement updates, including after keyboard follow was set up in
+  its UI (which lists the keyboard, not per-host slots). Keyboard follow Mac → Linux worked only
+  after we pushed our own keyboard slot (read from the keyboard, 0x1814 fn 0). Linux → Mac worked
+  throughout (we switch the keyboard ourselves). Mouse and keyboard slots were equal (0), so Q8 was
+  not exercised.
+- **Removal form (§8.8), macOS owner, two hosts.** Both named entries became `"--remove-from-flow"`
+  with `keyboard_channel` UNSET, as specified. Also seen in the same packet: `keyboard_link` = 0,
+  keyboard id and serial = 0xFFFFFFFF/0xFFFFFFFF, and `copy_paste` = `drag_drop` = 1. After re-adding,
+  the owner did not restore keyboard link until it was re-enabled in its UI.
+- **Q5 (§5.2, idle close).** Heartbeats every 1 s (client form). One reset by the owner
+  ("connection reset by peer") about 4 min into a session, while the mouse was on the Mac; we
+  reconnected within 4 s. It happened once in about 4 h. The cause is unknown (sleep, app restart or
+  an idle rule).
+- **§7 (Bolt, device asleep).** A sleeping device behind a Bolt receiver answers HID++ 1.0 error
+  0x04 or not at all, until the user moves it. Waking replies took up to about 1.5 s. Keyboards
+  sleep within seconds of the last key press, so a keyboard switch sent while it sleeps appears to
+  be lost (a possible cause of slow keyboard follow without Ctrl).
+- **0x1815 fn 8 (§7.6.3).** Implemented (kernel version, `os_type` 3), not yet verified live: what
+  the macOS peer shows for Linux's OS is still to be checked.
