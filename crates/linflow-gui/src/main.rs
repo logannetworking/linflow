@@ -313,8 +313,9 @@ fn main() -> anyhow::Result<()> {
             rt.spawn(async move {
                 let msg = client::set_ctrl_required(on).await.err();
                 let _ = weak.upgrade_in_event_loop(move |w| match msg {
-                    // Flipping a Slint switch unbinds it, so a failure is shown as text.
                     Some(e) => {
+                        // The switch is two-way bound: put it back.
+                        w.set_ctrl_required(!on);
                         w.set_settings_error(format!("Ctrl setting not changed: {e}").into())
                     }
                     None => w.set_settings_error("".into()),

@@ -458,10 +458,10 @@ export component MainWindow inherits Window {
     in property <string> action-error;
     // Can boxes be dragged: two or more, and a layout whose geometry is known (§5.6.2).
     in property <bool> can-rearrange;
-    in property <bool> ctrl-required;
+    in-out property <bool> ctrl-required;
     callback zoom-chosen(int);
     // Daemon settings (docs/GUI.md §4). Keys are the dotted names of linflow_ipc::settings.
-    in property <DaemonSettings> cfg;
+    in-out property <DaemonSettings> cfg;
     in property <string> settings-error;
     // Changed settings that apply after the daemon restarts, as labels.
     in property <string> restart-pending;
@@ -643,7 +643,7 @@ export component MainWindow inherits Window {
                         label: "Keyboard follows the mouse";
                         note: "";
                         Switch {
-                            checked: root.cfg.keyboard-follow;
+                            checked <=> root.cfg.keyboard-follow;
                             toggled => { root.set-bool("policy.keyboard_follow", self.checked); }
                         }
                     }
@@ -654,7 +654,7 @@ export component MainWindow inherits Window {
                         info-title: "Changes every computer";
                         info: "This is a Flow group setting: switching it here also changes it on the other computers, including the Mac.";
                         Switch {
-                            checked: root.ctrl-required;
+                            checked <=> root.ctrl-required;
                             enabled: root.daemon-up && root.boxes.length >= 2;
                             toggled => { root.set-ctrl(self.checked); }
                         }
@@ -714,7 +714,7 @@ export component MainWindow inherits Window {
                         label: "Mouse can leave this computer";
                         note: "Off: it stops at this screen's edges. It can still arrive from other computers.";
                         Switch {
-                            checked: root.cfg.flow-out;
+                            checked <=> root.cfg.flow-out;
                             toggled => { root.set-bool("policy.flow_out", self.checked); }
                         }
                     }
@@ -798,7 +798,7 @@ export component MainWindow inherits Window {
                         label: "Write this computer's name";
                         note: "";
                         Switch {
-                            checked: root.cfg.write-slot-name;
+                            checked <=> root.cfg.write-slot-name;
                             toggled => { root.set-bool("policy.write_slot_name", self.checked); }
                         }
                     }
@@ -806,7 +806,7 @@ export component MainWindow inherits Window {
                         label: "Write this computer's OS";
                         note: "";
                         Switch {
-                            checked: root.cfg.write-slot-os;
+                            checked <=> root.cfg.write-slot-os;
                             toggled => { root.set-bool("policy.write_slot_os", self.checked); }
                         }
                     }
