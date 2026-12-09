@@ -90,6 +90,9 @@ fn summarize(p: &SessionPacket) -> String {
 
 /// How long a peer stays flagged for using another device after its last such frame.
 const OTHER_DEVICE_HOLD: Duration = Duration::from_secs(60);
+/// Local policy (review L7): such frames are unauthenticated and their source can be
+/// spoofed, so a peer is flagged only after this many within `OTHER_DEVICE_HOLD`.
+const OTHER_DEVICE_FRAMES: u32 = 3;
 
 pub fn unix_now() -> u64 {
     SystemTime::now()
@@ -189,6 +192,8 @@ struct Daemon {
     peer_errors: BTreeMap<String, String>,
     /// Known peers last seen sending frames under another device's key id (§7.3).
     other_device: BTreeMap<String, Instant>,
+    /// Frames under another key id per peer address, not yet enough to flag (L7).
+    other_device_hits: BTreeMap<String, (u32, Instant)>,
     /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
     capture_until: Option<Instant>,
     /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
@@ -329,6 +334,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         status_tx,
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
+        other_device_hits: BTreeMap::new(),
         capture_until: None,
         incoming: HashSet::new(),
         hello_tx,
@@ -562,6 +568,8 @@ impl Daemon {
         let now = Instant::now();
         self.other_device
             .retain(|_, t| now.duration_since(*t) < OTHER_DEVICE_HOLD);
+        self.other_device_hits
+            .retain(|_, (_, t)| now.duration_since(*t) < OTHER_DEVICE_HOLD);
         let other: BTreeSet<String> = self.other_device.keys().cloned().collect();
         let s = status::build(&status::Inputs {
             core: &self.core,
@@ -711,10 +719,21 @@ impl Daemon {
                         .find(|(_, p)| p.last_ip.as_deref() == Some(ip.as_str()))
                         .map(|(host, _)| host.clone());
                     if let Some(host) = peer {
-                        if !self.other_device.contains_key(&host) {
-                            warn!(peer = %host, "peer sends frames for a different device (§7.3)");
+                        let now = Instant::now();
+                        let hits = self
+                            .other_device_hits
+                            .entry(host.clone())
+                            .or_insert((0, now));
+                        if now.duration_since(hits.1) > OTHER_DEVICE_HOLD {
+                            *hits = (0, now);
                         }
-                        self.other_device.insert(host, Instant::now());
+                        hits.0 += 1;
+                        if hits.0 >= OTHER_DEVICE_FRAMES {
+                            if !self.other_device.contains_key(&host) {
+                                warn!(peer = %host, "peer sends frames for a different device (§7.3)");
+                            }
+                            self.other_device.insert(host, now);
+                        }
                     }
                 }
             }
