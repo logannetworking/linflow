@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# On a version tag: build the Arch package from that tag and attach it to a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Build tools
+        run: pacman -Syu --noconfirm --needed git rust fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pkgver counts commits
+      - name: makepkg (as an unprivileged user; makepkg refuses root)
+        run: |
+          useradd -m builder
+          git config --system --add safe.directory '*'
+          cp -r packaging/arch /home/builder/arch
+          chown -R builder: /home/builder/arch
+          cd /home/builder/arch
+          su builder -c "LINFLOW_SOURCE='git+file://$GITHUB_WORKSPACE#tag=$GITHUB_REF_NAME' makepkg --noconfirm -f"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/out/"
+          cd "$GITHUB_WORKSPACE/out" && sha256sum ./*.pkg.tar.zst > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: arch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch-package
+          path: out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
