@@ -7,7 +7,11 @@ use anyhow::Context;
 use linflow_ipc::{
     ArrangementStatus, BUS_NAME, DeviceSlot, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
 };
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
+
+use linflow_ipc::settings::SettingValue;
+use zbus::zvariant::OwnedValue;
 
 use linflow_proto::arrangement::{LAYOUT_HORIZONTAL, LAYOUT_VERTICAL, Layout};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -18,6 +22,20 @@ use zbus::object_server::InterfaceRef;
 /// A request from a client that the daemon loop must carry out.
 #[derive(Debug)]
 pub enum Command {
+    GetSettings {
+        reply: oneshot::Sender<BTreeMap<String, SettingValue>>,
+    },
+    SetCtrlRequired {
+        on: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    Restart {
+        reply: oneshot::Sender<()>,
+    },
+    SetSettings {
+        changes: BTreeMap<String, SettingValue>,
+        reply: oneshot::Sender<Result<Vec<String>, String>>,
+    },
     SetArrangement {
         layout: Layout,
         order: Vec<String>,
@@ -28,6 +46,23 @@ pub enum Command {
 pub struct Iface {
     rx: watch::Receiver<Status>,
     cmd: mpsc::UnboundedSender<Command>,
+}
+
+impl Iface {
+    fn send(&self, c: Command) -> fdo::Result<()> {
+        self.cmd
+            .send(c)
+            .map_err(|_| fdo::Error::Failed("the daemon is shutting down".to_owned()))
+    }
+
+    async fn wait<T>(answer: oneshot::Receiver<T>) -> fdo::Result<T> {
+        match tokio::time::timeout(Duration::from_secs(5), answer).await {
+            Ok(Ok(v)) => Ok(v),
+            _ => Err(fdo::Error::Failed(
+                "the daemon did not answer (still starting?)".to_owned(),
+            )),
+        }
+    }
 }
 
 // The interface name must be a literal here; `interface_name_matches` ties it to the constant.
@@ -76,6 +111,43 @@ impl Iface {
     #[zbus(property)]
     fn device_slots(&self) -> Vec<DeviceSlot> {
         self.rx.borrow().device_slots.clone()
+    }
+
+    async fn set_ctrl_required(&self, on: bool) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SetCtrlRequired { on, reply })?;
+        Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    async fn restart(&self) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Restart { reply })?;
+        Self::wait(answer).await
+    }
+
+    async fn get_settings(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::GetSettings { reply })?;
+        let all = Self::wait(answer).await?;
+        Ok(all
+            .into_iter()
+            .map(|(k, v)| (k, v.to_owned_value()))
+            .collect())
+    }
+
+    async fn set_settings(&self, changes: HashMap<String, OwnedValue>) -> fdo::Result<Vec<String>> {
+        let changes = changes
+            .into_iter()
+            .map(|(k, v)| match SettingValue::from_value(&v) {
+                Some(s) => Ok((k, s)),
+                None => Err(fdo::Error::InvalidArgs(format!(
+                    "{k}: unsupported value type"
+                ))),
+            })
+            .collect::<fdo::Result<BTreeMap<_, _>>>()?;
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SetSettings { changes, reply })?;
+        Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
     }
 
     async fn set_arrangement(&self, layout: String, order: Vec<String>) -> fdo::Result<()> {

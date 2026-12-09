@@ -9,6 +9,7 @@
 
 mod client;
 mod prefs;
+mod settings_view;
 mod tray;
 mod view;
 
@@ -34,7 +35,7 @@ use crate::view::{Glance, View};
 mod ui {
     slint::include_modules!();
 }
-pub use ui::{ComputerBox, Detail, MainWindow, ProblemRow, SlotRow};
+pub use ui::{ComputerBox, DaemonSettings, Detail, MainWindow, ProblemRow, SlotRow};
 
 /// Show and raise the window.
 pub fn show(w: &MainWindow) {
@@ -45,6 +46,63 @@ pub fn show(w: &MainWindow) {
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+fn daemon_settings(v: &settings_view::SettingsView) -> DaemonSettings {
+    DaemonSettings {
+        loaded: v.loaded,
+        keyboard_follow: v.keyboard_follow,
+        flow_out: v.flow_out,
+        write_slot_name: v.write_slot_name,
+        write_slot_os: v.write_slot_os,
+        debounce_ms: v.debounce_ms,
+        cooldown_ms: v.cooldown_ms,
+        edge_pressure: v.edge_pressure,
+        rearm_px: v.rearm_px,
+        own_slot: v.own_slot,
+        device_index: v.device_index,
+        hidraw: v.hidraw.as_str().into(),
+        interface: v.interface.as_str().into(),
+        unicast_targets: v.unicast_targets.as_str().into(),
+    }
+}
+
+/// Read the daemon's settings into the Settings page (or mark them unavailable).
+fn refresh_settings(rt: &tokio::runtime::Handle, weak: slint::Weak<MainWindow>) {
+    rt.spawn(async move {
+        let res = client::get_settings().await;
+        let _ = weak.upgrade_in_event_loop(move |w| match res {
+            Ok(m) => w.set_cfg(daemon_settings(&settings_view::SettingsView::from_map(&m))),
+            Err(_) => w.set_cfg(DaemonSettings::default()),
+        });
+    });
+}
+
+/// Send one setting; show the result, then re-read so the page shows what the daemon kept.
+fn change_setting(
+    rt: &tokio::runtime::Handle,
+    weak: slint::Weak<MainWindow>,
+    key: String,
+    value: linflow_ipc::settings::SettingValue,
+) {
+    if !settings_view::GUI_KEYS.contains(&key.as_str()) {
+        warn!(%key, "ignoring a setting the GUI does not know");
+        return;
+    }
+    let handle = rt.clone();
+    rt.spawn(async move {
+        let res = client::set_settings(&key, value).await;
+        let w2 = weak.clone();
+        let _ = weak.upgrade_in_event_loop(move |w| match res {
+            Ok(restart) => {
+                w.set_settings_error("".into());
+                let labels: Vec<&str> = restart.iter().map(|k| settings_view::label(k)).collect();
+                w.set_restart_pending(labels.join(", ").into());
+            }
+            Err(e) => w.set_settings_error(format!("Not saved: {e}").into()),
+        });
+        refresh_settings(&handle, w2);
+    });
 }
 
 /// Push a view into the window's properties.
@@ -187,8 +245,24 @@ fn main() -> anyhow::Result<()> {
 
     // One ordered stream of views feeds both the window and the tray.
     let (tx, mut rx) = mpsc::unbounded_channel::<View>();
+    let settings_weak = window.as_weak();
+    let handle = rt.handle().clone();
     rt.spawn(async move {
+        let mut was_up = false;
         while let Some(v) = rx.recv().await {
+            // Re-read settings whenever the daemon (re)appears or goes away.
+            let up = v.glance != Glance::DaemonDown;
+            if up != was_up {
+                was_up = up;
+                if up {
+                    // A fresh daemon has applied everything that was saved.
+                    let _ = settings_weak.upgrade_in_event_loop(|w| {
+                        w.set_restart_pending("".into());
+                        w.set_restarting(false);
+                    });
+                }
+                refresh_settings(&handle, settings_weak.clone());
+            }
             let for_window = v.clone();
             let _ = weak.upgrade_in_event_loop(move |w| apply(&w, &for_window));
             if let Some(h) = &tray {
@@ -228,6 +302,71 @@ fn main() -> anyhow::Result<()> {
                     .unwrap_or_default();
                 let _ = weak.upgrade_in_event_loop(move |w| w.set_action_error(msg.into()));
             });
+        }
+    });
+
+    window.on_set_ctrl({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |on| {
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let msg = client::set_ctrl_required(on).await.err();
+                let _ = weak.upgrade_in_event_loop(move |w| match msg {
+                    // Flipping a Slint switch unbinds it, so a failure is shown as text.
+                    Some(e) => {
+                        w.set_settings_error(format!("Ctrl setting not changed: {e}").into())
+                    }
+                    None => w.set_settings_error("".into()),
+                });
+            });
+        }
+    });
+    window.on_restart_daemon({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || {
+            if let Some(w) = weak.upgrade() {
+                w.set_restarting(true);
+            }
+            let weak = weak.clone();
+            rt.spawn(async move {
+                if let Err(e) = client::restart().await {
+                    let _ = weak.upgrade_in_event_loop(move |w| {
+                        w.set_restarting(false);
+                        w.set_settings_error(format!("Restart failed: {e}").into());
+                    });
+                }
+            });
+        }
+    });
+    window.on_settings_opened({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || refresh_settings(&rt, weak.clone())
+    });
+    window.on_set_bool({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |key, v| {
+            let value = linflow_ipc::settings::SettingValue::Bool(v);
+            change_setting(&rt, weak.clone(), key.to_string(), value);
+        }
+    });
+    window.on_set_int({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |key, v| {
+            let value = linflow_ipc::settings::SettingValue::I64(i64::from(v));
+            change_setting(&rt, weak.clone(), key.to_string(), value);
+        }
+    });
+    window.on_set_text({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |key, text| {
+            let value = settings_view::text_value(&key, &text);
+            change_setting(&rt, weak.clone(), key.to_string(), value);
         }
     });
 

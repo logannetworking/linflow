@@ -511,6 +511,32 @@ impl Core {
             "the layout must be horizontal or vertical, the order must list every computer in \
              the arrangement exactly once, and something must change",
         )?;
+        warn!(
+            counter = next.counter,
+            layout = %next.layout,
+            ?order,
+            "pushing a rearranged arrangement as a non-owner (§5.6.4 [OPEN])"
+        );
+        self.push_edit(next)
+    }
+
+    /// Turn "crossing requires Ctrl" on or off for the group (§5.6.1 `ctrl_key`), pushed as a
+    /// non-owner edit like [`Self::rearrange`].
+    pub fn set_ctrl_required(&mut self, on: bool) -> Result<Vec<Action>, String> {
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        let next = a.with_ctrl_required(on).ok_or("already set that way")?;
+        warn!(
+            counter = next.counter,
+            on, "pushing ctrl_key as a non-owner (§5.6.4 [OPEN])"
+        );
+        self.push_edit(next)
+    }
+
+    /// Store `next` and push it to every connected peer.
+    fn push_edit(&mut self, next: Arrangement) -> Result<Vec<Action>, String> {
         let mut hosts: Vec<String> = self
             .sessions
             .iter()
@@ -519,14 +545,8 @@ impl Core {
             .collect();
         hosts.sort();
         if hosts.is_empty() {
-            return Err("no connected computer to send the new order to".to_owned());
+            return Err("no connected computer to send the change to".to_owned());
         }
-        warn!(
-            counter = next.counter,
-            layout = %next.layout,
-            ?order,
-            "pushing a rearranged arrangement as a non-owner (§5.6.4 [OPEN])"
-        );
         self.state.set_arrangement(&next);
         let mut out = vec![Action::ArrangementChanged, Action::Persist];
         out.extend(hosts.into_iter().map(|host| Action::PushSettings {
@@ -852,6 +872,14 @@ mod tests {
         assert!(c.rearrange(h, &["hostZ".into()]).is_err());
         assert!(c.rearrange(Layout::Vertical, &order).is_ok());
         assert_eq!(c.state.arrangement().unwrap().layout, "vertical");
+        let was = c.state.arrangement().unwrap().ctrl_required();
+        let acts = c.set_ctrl_required(!was).unwrap();
+        assert!(
+            acts.iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
+        assert_eq!(c.state.arrangement().unwrap().ctrl_required(), !was);
+        assert!(c.set_ctrl_required(!was).is_err());
     }
 
     #[test]

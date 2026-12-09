@@ -72,7 +72,7 @@ pub struct View {
     /// "Keyboard follows the mouse · Clipboard sharing off · …"
     pub flags: String,
     pub problems: Vec<ProblemRow>,
-    /// Technical details for the Details page: (label, value).
+    /// Diagnostics for the advanced settings (for bug reports): (label, value).
     pub details: Vec<(String, String)>,
 }
 
@@ -334,23 +334,9 @@ impl View {
         } else {
             s.device.key_id.clone()
         };
+        // Only what the Overview does not already show.
         let details = vec![
-            ("This computer".to_owned(), s.host_id.clone()),
-            (
-                "Its slot".to_owned(),
-                u32::try_from(s.own_slot)
-                    .map(slot_number)
-                    .unwrap_or_else(|_| "unknown".to_owned()),
-            ),
             ("Daemon state".to_owned(), s.lifecycle.clone()),
-            (
-                "Device".to_owned(),
-                if s.device.bound {
-                    format!("seen on this computer · {} slots", s.device.nb_hosts)
-                } else {
-                    "not seen on this computer since start".to_owned()
-                },
-            ),
             ("Device key id".to_owned(), key),
             (
                 "Arrangement".to_owned(),

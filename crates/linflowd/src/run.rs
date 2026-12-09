@@ -31,6 +31,7 @@ use crate::flow::{EdgeCtx, Flow, FlowAction};
 use crate::keycache;
 use crate::net::{Datagram, Discovery};
 use crate::session::{self, SessCmd, SessEvent, SessionParams};
+use crate::settings;
 use crate::state::State;
 use crate::status;
 
@@ -210,12 +211,18 @@ struct Daemon {
     other_device: BTreeMap<String, Instant>,
     /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
     capture_until: Option<Instant>,
+    /// Set by the control interface's Restart(): leave the loop and start again.
+    restart_requested: bool,
+    /// Where settings changes are written (docs/GUI.md §4), and what was last written there.
+    /// Differs from `core.cfg` in restart-only keys until the next start.
+    cfg_path: PathBuf,
+    saved_cfg: Config,
     /// Receiver link notifications for the bound device (§7.8), and the node being watched.
     link_tx: mpsc::UnboundedSender<Connection>,
     watched_node: Option<PathBuf>,
 }
 
-pub async fn run(cfg: Config) -> anyhow::Result<()> {
+pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     let state_path = State::path();
     let mut state = State::load(&state_path)?;
     let host_id = resolve_host_id(&cfg, &mut state)?;
@@ -322,6 +329,9 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
         capture_until: None,
+        restart_requested: false,
+        cfg_path,
+        saved_cfg: cfg.clone(),
         link_tx,
         watched_node: None,
     };
@@ -352,6 +362,9 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
             _ = sigterm.recv() => break,
         }
         d.publish();
+        if d.restart_requested {
+            break;
+        }
     }
     info!("shutting down");
     for tx in d.sessions.values() {
@@ -361,7 +374,38 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         k.stop().await;
     }
     d.core.state.save(&state_path)?;
-    Ok(())
+    if d.restart_requested {
+        // Let the D-Bus reply and the sessions' close frames go out before we exec.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        return Ok(Exit::Restart);
+    }
+    Ok(Exit::Stop)
+}
+
+/// Why [`run`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Stop,
+    /// Start again with the same command line (control interface Restart()).
+    Restart,
+}
+
+/// Replace this process with a fresh copy of the daemon (same PID, so systemd keeps tracking
+/// it). Only returns on failure.
+pub fn reexec() -> anyhow::Error {
+    use std::os::unix::process::CommandExt;
+    let exe = match std::env::current_exe() {
+        // A rebuilt binary shows as "<path> (deleted)": start the new file at that path.
+        Ok(p) => {
+            let s = p.to_string_lossy();
+            PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s).to_owned())
+        }
+        Err(e) => return anyhow::anyhow!("cannot find our own binary: {e}"),
+    };
+    let err = std::process::Command::new(&exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    anyhow::anyhow!("restarting {}: {err}", exe.display())
 }
 
 /// Device selection (§7.3) when no cached key applies. Never guess: a different Flow device on
@@ -563,9 +607,56 @@ impl Daemon {
         }
     }
 
+    /// Validate, write the config file, then apply live keys (docs/GUI.md §4). Restart-only keys
+    /// are written but take effect at the next start; returns all such keys still pending.
+    fn set_settings(
+        &mut self,
+        changes: &BTreeMap<String, linflow_ipc::settings::SettingValue>,
+    ) -> Result<Vec<String>, String> {
+        let next = settings::apply(&self.saved_cfg, changes)?;
+        next.save(&self.cfg_path)
+            .map_err(|e| format!("could not save settings: {e:#}"))?;
+        let restart = settings::restart_needed(&self.core.cfg, &next);
+        info!(keys = ?changes.keys().collect::<Vec<_>>(), ?restart, "settings changed");
+        // Live: policy and flow timing. Everything else keeps its running value.
+        self.core.cfg.policy = next.policy.clone();
+        self.core.cfg.flow.debounce_ms = next.flow.debounce_ms;
+        self.core.cfg.flow.cooldown_ms = next.flow.cooldown_ms;
+        self.flow
+            .set_config(self.core.cfg.flow.clone(), self.core.cfg.policy.clone());
+        self.saved_cfg = next;
+        Ok(restart)
+    }
+
     /// A request from the control interface.
     async fn on_command(&mut self, cmd: dbus::Command) {
         match cmd {
+            dbus::Command::GetSettings { reply } => {
+                let _ = reply.send(settings::get(&self.saved_cfg));
+            }
+            dbus::Command::SetSettings { changes, reply } => {
+                let _ = reply.send(self.set_settings(&changes));
+            }
+            dbus::Command::SetCtrlRequired { on, reply } => {
+                let answer = match self.core.set_ctrl_required(on) {
+                    Ok(acts) => {
+                        info!(
+                            on,
+                            "ctrl requirement changed on request; capturing replies for 10 s"
+                        );
+                        self.capture_until = Some(Instant::now() + CAPTURE_WINDOW);
+                        self.exec(acts).await;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
+            dbus::Command::Restart { reply } => {
+                info!("restart requested over D-Bus");
+                self.restart_requested = true;
+                let _ = reply.send(());
+            }
             dbus::Command::SetArrangement {
                 layout,
                 order,

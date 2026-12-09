@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! User configuration: `$XDG_CONFIG_HOME/linflow/config.toml`. Never written by the daemon.
-//! Defaults are the spec's tested values; [OPEN] items are knobs (CLAUDE.md).
+//! User configuration: `$XDG_CONFIG_HOME/linflow/config.toml`. Owned by the daemon: written
+//! (non-default values only, so new spec-tested defaults reach users) when settings change
+//! through the control interface (docs/GUI.md §4). Defaults are the spec's tested values;
+//! [OPEN] items are knobs (CLAUDE.md).
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Override the host id (otherwise the short hostname, frozen on first run, §8.9).
@@ -23,7 +25,7 @@ pub struct Config {
     pub flow: FlowConfig,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DeviceConfig {
     /// Restrict to one hidraw node, e.g. "/dev/hidraw4".
@@ -32,7 +34,7 @@ pub struct DeviceConfig {
     pub device_index: Option<u8>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NetworkConfig {
     /// Only use this interface for broadcasts (multi-NIC behaviour is [OPEN], §4.1).
@@ -41,7 +43,7 @@ pub struct NetworkConfig {
     pub unicast_targets: Vec<Ipv4Addr>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AddTrigger {
     /// Flag-1 Ping from an unknown host (§8.4 step 5).
@@ -50,7 +52,7 @@ pub enum AddTrigger {
     AnyPing,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DiscoveryConfig {
     /// InitiateDiscovery period in ms; 2000–5000 fine (§8.3).
@@ -80,7 +82,7 @@ impl Default for DiscoveryConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SessionConfig {
     pub heartbeat_ms: u64,
@@ -108,7 +110,7 @@ impl Default for SessionConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PolicyConfig {
     /// Allow clipboard / drag-and-drop sharing. Off by default (§5.4, §9.4).
@@ -133,7 +135,7 @@ pub struct PolicyConfig {
 }
 
 /// See [`PolicyConfig::shorter_slot_name`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShorterSlotName {
     Skip,
@@ -163,7 +165,7 @@ impl Default for PolicyConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FlowConfig {
     /// Desktop backend: "kde" (KWin script + evdev + uinput) or "none".
@@ -209,14 +211,97 @@ fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
 }
 
 impl Config {
+    /// The config file: `path` if given, else the XDG default.
+    pub fn resolve_path(path: Option<&Path>) -> PathBuf {
+        path.map(Path::to_owned)
+            .unwrap_or_else(|| config_dir().join("config.toml"))
+    }
+
     pub fn load(path: Option<&Path>) -> anyhow::Result<Self> {
-        let path = path
-            .map(Path::to_owned)
-            .unwrap_or_else(|| config_dir().join("config.toml"));
+        let path = Self::resolve_path(path);
         match std::fs::read_to_string(&path) {
             Ok(s) => toml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
+    }
+}
+
+impl Config {
+    /// TOML with only the values that differ from the defaults.
+    pub fn to_toml_non_default(&self) -> anyhow::Result<String> {
+        let full = toml::Table::try_from(self).context("encoding config")?;
+        let defaults = toml::Table::try_from(Self::default()).context("encoding defaults")?;
+        let body = toml::to_string(&diff(&full, &defaults)).context("encoding config")?;
+        Ok(format!(
+            "# linflow daemon configuration: written by linflowd, change it from the linflow \
+             app.\n# Only values that differ from the defaults are kept.\n{body}"
+        ))
+    }
+
+    /// Write [`Self::to_toml_non_default`] to `path` atomically (temp file + rename).
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        let text = self.to_toml_non_default()?;
+        let dir = path.parent().context("config path has no directory")?;
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let tmp = dir.join(".config.toml.tmp");
+        std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
+        std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+        Ok(())
+    }
+}
+
+/// Entries of `a` that differ from `b`, recursing into tables; empty tables are dropped.
+fn diff(a: &toml::Table, b: &toml::Table) -> toml::Table {
+    let mut out = toml::Table::new();
+    for (key, v) in a {
+        match (v, b.get(key)) {
+            (toml::Value::Table(t), Some(toml::Value::Table(d))) => {
+                let sub = diff(t, d);
+                if !sub.is_empty() {
+                    out.insert(key.clone(), toml::Value::Table(sub));
+                }
+            }
+            (v, Some(d)) if v == d => {}
+            _ => {
+                out.insert(key.clone(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn defaults_write_no_values() {
+        let s = Config::default().to_toml_non_default().unwrap();
+        assert!(
+            s.lines().all(|l| l.starts_with('#') || l.trim().is_empty()),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn only_changed_values_are_written_and_read_back() {
+        let mut c = Config::default();
+        c.policy.keyboard_follow = false;
+        c.flow.cooldown_ms = 3000;
+        c.network.unicast_targets = vec![Ipv4Addr::new(192, 0, 2, 7)];
+        let s = c.to_toml_non_default().unwrap();
+        assert!(s.contains("keyboard_follow = false"), "{s}");
+        assert!(!s.contains("flow_out"), "{s}");
+        assert!(!s.contains("debounce_ms"), "{s}");
+        let back: Config = toml::from_str(&s).unwrap();
+        assert!(!back.policy.keyboard_follow);
+        assert_eq!(back.flow.cooldown_ms, 3000);
+        assert_eq!(back.network.unicast_targets, c.network.unicast_targets);
+        assert_eq!(
+            back.discovery.period_ms,
+            DiscoveryConfig::default().period_ms
+        );
     }
 }

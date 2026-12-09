@@ -80,6 +80,12 @@ impl Flow {
         self.holder = Holder::Us;
     }
 
+    /// New settings, applied live (docs/GUI.md §4).
+    pub fn set_config(&mut self, cfg: FlowConfig, policy: PolicyConfig) {
+        self.cfg = cfg;
+        self.policy = policy;
+    }
+
     /// The receiver reported our link to the device down (§7.8): it went to another host.
     pub fn on_device_left(&mut self) {
         if self.holder == Holder::Us {

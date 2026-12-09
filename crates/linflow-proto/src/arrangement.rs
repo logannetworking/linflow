@@ -279,6 +279,20 @@ impl Arrangement {
         dups
     }
 
+    /// The same arrangement with `ctrl_key` (crossing requires Ctrl, §5.6.1 [CONFIRMED]) set.
+    /// Counter + 1, header unchanged. Local policy (maintainer decision 2026-12-08): a
+    /// non-owner changing a group flag is §5.6.4 [OPEN]. `None` if it is already so.
+    pub fn with_ctrl_required(&self, on: bool) -> Option<Self> {
+        let flag = u8::from(on); // §5.6.1: each u8 flag is 0 or 1 [CONFIRMED]
+        if self.ctrl_key == flag {
+            return None;
+        }
+        let mut next = self.clone();
+        next.ctrl_key = flag;
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
+    }
+
     /// The same arrangement with `layout` and its named hosts in `order` (§5.6.2: array
     /// position is place, 0 = left/top). Whole slot records move (channel, keyboard channel,
     /// `enabled` stay with their host); empty and removed slots keep their positions.

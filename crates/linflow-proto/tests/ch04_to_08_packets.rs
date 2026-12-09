@@ -417,3 +417,19 @@ fn sec_5_6_2_rearranged() {
     assert_eq!(a.rearranged(h, &["hostA", "hostZ"]), None);
     assert_eq!(a.rearranged(h, &["hostA", "hostB", ""]), None);
 }
+
+/// §5.6.1 [CONFIRMED]: `ctrl_key` is a 0/1 flag. Local policy: a non-owner push changes only it
+/// and the counter (§5.6.4 [OPEN]).
+#[test]
+fn sec_5_6_1_with_ctrl_required() {
+    let a = settings();
+    let on = a.with_ctrl_required(!a.ctrl_required()).unwrap();
+    assert_eq!(on.ctrl_required(), !a.ctrl_required());
+    assert!(on.ctrl_key <= 1);
+    assert_eq!(on.counter, a.counter.wrapping_add(1));
+    let mut back = on.clone();
+    back.ctrl_key = a.ctrl_key;
+    back.counter = a.counter;
+    assert_eq!(back, a);
+    assert_eq!(a.with_ctrl_required(a.ctrl_required()), None);
+}

@@ -11,6 +11,7 @@ mod keycache;
 mod net;
 mod run;
 mod session;
+mod settings;
 mod state;
 mod status;
 
@@ -86,7 +87,16 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Listen { secs } => listen(&cfg, secs).await,
         Cmd::Dial { ip, secs } => dial(&cfg, ip, secs).await,
         Cmd::Status => status(),
-        Cmd::Run => run::run(cfg).await,
+        Cmd::Run => {
+            let path = config::Config::resolve_path(cli.config.as_deref());
+            match run::run(cfg, path).await? {
+                run::Exit::Stop => Ok(()),
+                run::Exit::Restart => {
+                    tracing::info!("restarting");
+                    Err(run::reexec())
+                }
+            }
+        }
         Cmd::DesktopTest { secs, place } => desktop_test(&cfg, secs, place).await,
     }
 }

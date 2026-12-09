@@ -280,6 +280,125 @@ pub trait Linflow {
     /// peers as a non-owner edit (spec §5.6.4 [OPEN]). Fails with `InvalidArgs` and a readable
     /// message if it cannot be applied.
     fn set_arrangement(&self, layout: &str, order: &[&str]) -> zbus::Result<()>;
+
+    /// Turn "crossing requires Ctrl" on or off for the whole Flow group: pushed to connected
+    /// peers as a non-owner edit of the arrangement (spec §5.6.1 `ctrl_key`, §5.6.4 [OPEN]).
+    fn set_ctrl_required(&self, on: bool) -> zbus::Result<()>;
+
+    /// Shut down cleanly and start again (same command line), e.g. to apply settings that
+    /// need a restart. Replies before it goes.
+    fn restart(&self) -> zbus::Result<()>;
+
+    /// Every GUI-editable setting by dotted key ([`settings`]).
+    fn get_settings(&self) -> zbus::Result<std::collections::HashMap<String, OwnedValue>>;
+
+    /// Validate all, write the config file, apply live keys. Returns the changed keys that need
+    /// a daemon restart. Invalid input is an `InvalidArgs` error and nothing is written.
+    fn set_settings(
+        &self,
+        changes: std::collections::HashMap<&str, Value<'_>>,
+    ) -> zbus::Result<Vec<String>>;
+}
+
+/// GUI-editable settings (docs/GUI.md §4): keys, value types and their D-Bus form.
+pub mod settings {
+    use super::{OwnedValue, Value};
+
+    pub const KEYBOARD_FOLLOW: &str = "policy.keyboard_follow";
+    pub const FLOW_OUT: &str = "policy.flow_out";
+    /// Not editable: sharing stays off (shown in the GUI as a locked switch).
+    pub const ALLOW_SHARING: &str = "policy.allow_sharing";
+    pub const WRITE_SLOT_NAME: &str = "policy.write_slot_name";
+    pub const SHORTER_SLOT_NAME: &str = "policy.shorter_slot_name";
+    pub const WRITE_SLOT_OS: &str = "policy.write_slot_os";
+    pub const ASSERT_KEYBOARD_CHANNEL: &str = "policy.assert_keyboard_channel";
+    pub const DEBOUNCE_MS: &str = "flow.debounce_ms";
+    pub const COOLDOWN_MS: &str = "flow.cooldown_ms";
+    pub const EDGE_PRESSURE: &str = "flow.edge_pressure";
+    pub const REARM_PX: &str = "flow.rearm_px";
+    pub const OWN_SLOT: &str = "own_slot";
+    pub const HIDRAW: &str = "device.hidraw";
+    pub const DEVICE_INDEX: &str = "device.device_index";
+    pub const INTERFACE: &str = "network.interface";
+    pub const UNICAST_TARGETS: &str = "network.unicast_targets";
+
+    /// A setting's value. "Automatic" is `-1` for numbers and `""` for strings.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum SettingValue {
+        Bool(bool),
+        U64(u64),
+        I64(i64),
+        Str(String),
+        StrList(Vec<String>),
+    }
+
+    impl SettingValue {
+        /// From a D-Bus variant. Narrower integer types are accepted (busctl sends `u`/`i`).
+        pub fn from_value(v: &Value<'_>) -> Option<Self> {
+            Some(match v {
+                Value::Value(inner) => return Self::from_value(inner),
+                Value::Bool(b) => Self::Bool(*b),
+                Value::U64(n) => Self::U64(*n),
+                Value::U32(n) => Self::U64(u64::from(*n)),
+                Value::I64(n) => Self::I64(*n),
+                Value::I32(n) => Self::I64(i64::from(*n)),
+                Value::Str(s) => Self::Str(s.to_string()),
+                Value::Array(a) => Self::StrList(
+                    a.iter()
+                        .map(|x| match x {
+                            Value::Str(s) => Some(s.to_string()),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                _ => return None,
+            })
+        }
+
+        pub fn to_value(&self) -> Value<'static> {
+            match self {
+                Self::Bool(b) => Value::from(*b),
+                Self::U64(n) => Value::from(*n),
+                Self::I64(n) => Value::from(*n),
+                Self::Str(s) => Value::from(s.clone()),
+                Self::StrList(l) => Value::from(l.clone()),
+            }
+        }
+
+        pub fn to_owned_value(&self) -> OwnedValue {
+            // Only basic types and string arrays: never holds a file descriptor.
+            OwnedValue::try_from(self.to_value()).unwrap_or_else(|_| OwnedValue::from(false))
+        }
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::settings::SettingValue;
+
+    #[test]
+    fn setting_values_round_trip_through_variants() {
+        for v in [
+            SettingValue::Bool(true),
+            SettingValue::U64(2500),
+            SettingValue::I64(-1),
+            SettingValue::Str("eth0".into()),
+            SettingValue::StrList(vec!["192.0.2.7".into()]),
+            SettingValue::StrList(vec![]),
+        ] {
+            let owned = v.to_owned_value();
+            assert_eq!(SettingValue::from_value(&owned), Some(v));
+        }
+        assert_eq!(
+            SettingValue::from_value(&zvariant::Value::from(7u32)),
+            Some(SettingValue::U64(7))
+        );
+        assert_eq!(
+            SettingValue::from_value(&zvariant::Value::from(1.5f64)),
+            None
+        );
+    }
 }
 
 #[cfg(test)]
