@@ -8,24 +8,26 @@ linflow is an independent, open-source (MPL-2.0) project. It is **not affiliated
 endorsed by or supported by Logitech**. "Logitech" and "Flow" are trademarks of their owners and
 are used here only to say what linflow works with.
 
-## Status
+## Features
 
-Early, but in daily use against macOS. Works today:
+- Join an existing Flow group, or add this computer from linflow itself
+- Cross screen edges in both directions, with a linked keyboard following the mouse
+- Choose the linked keyboard, rearrange computers and set "hold Ctrl to cross"; changes are
+  shared with the other computers
+- A settings window and tray icon
 
-- Joining an existing Flow group, or adding this computer from linflow itself
-- Crossing edges in both directions, with the keyboard following the mouse
-- Rearranging computers and the "hold Ctrl to cross" setting, shared with the other computers
-- A settings window and tray icon (KDE Plasma on Wayland)
+## Limitations
 
-Not done or not tested yet: Windows peers (expected to work, untested), groups of three
-computers, removing a computer from linflow, Bluetooth-connected mice, desktops other than KDE.
-Clipboard and drag-and-drop sharing are not implemented and stay off.
+- KDE Plasma 6 on Wayland only; other desktops need a backend (see `crates/linflowd/src/desktop`)
+- Mice on a Unifying or Bolt receiver only, not Bluetooth
+- Groups of three or more computers and removing a computer from linflow are untested
+- Clipboard and drag-and-drop sharing are not implemented
 
 ## Requirements
 
 - A Flow-capable Logitech mouse on a Unifying or Bolt receiver, already paired with this computer
   on one Easy-Switch channel and with your other computers on others
-- Logi Options+ with Flow on the other computers
+- Logi Options+ with Flow on the other computers (Windows or macOS)
 - Linux with KDE Plasma 6 (Wayland), systemd user sessions
 
 ## Install (Arch / CachyOS)
