@@ -91,7 +91,7 @@ fn summarize(p: &SessionPacket) -> String {
 
 /// How long a peer stays flagged for using another device after its last such frame.
 const OTHER_DEVICE_HOLD: Duration = Duration::from_secs(60);
-/// Local policy (review L7): such frames are unauthenticated and their source can be
+/// Local policy: such frames are unauthenticated and their source can be
 /// spoofed, so a peer is flagged only after this many within `OTHER_DEVICE_HOLD`.
 const OTHER_DEVICE_FRAMES: u32 = 3;
 
@@ -168,7 +168,7 @@ struct Daemon {
     key: Arc<DeviceKey>,
     dm: DeviceManager,
     disc: Discovery,
-    /// What the UDP receive tasks admit (review 2026-12-08 H2).
+    /// What the UDP receive tasks admit.
     filter: Arc<Filter>,
     desktop: Option<Box<dyn Desktop>>,
     sessions: HashMap<String, mpsc::UnboundedSender<SessCmd>>,
@@ -184,19 +184,19 @@ struct Daemon {
     /// Run the slot checks (name, keyboard, labels) on the next device activity.
     slot_check_due: bool,
     os_slot_done: bool,
-    /// A maintenance task is running (at most one, review L3).
+    /// A maintenance task is running (at most one).
     maint_running: bool,
     maint_tx: mpsc::UnboundedSender<Maint>,
     rng: OsEntropy,
     kc_path: PathBuf,
     state_path: PathBuf,
-    /// Published status for the control interface (docs/GUI.md).
+    /// Published status for the control interface.
     status_tx: watch::Sender<Status>,
     /// Why each peer's last session failed; cleared when one comes up or closes cleanly.
     peer_errors: BTreeMap<String, String>,
     /// Known peers last seen sending frames under another device's key id (§7.3).
     other_device: BTreeMap<String, Instant>,
-    /// Frames under another key id per peer address, not yet enough to flag (L7).
+    /// Frames under another key id per peer address, not yet enough to flag.
     other_device_hits: BTreeMap<String, (u32, Instant)>,
     /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
     capture_until: Option<Instant>,
@@ -207,12 +207,12 @@ struct Daemon {
     listening: bool,
     /// Set by the control interface's Restart(): leave the loop and start again.
     restart_requested: bool,
-    /// `state` changed since the last save (review 2026-12-08 M1: saves are coalesced).
+    /// `state` changed since the last save (saves are coalesced).
     dirty: bool,
     last_save: Instant,
     /// The newest snapshot for the background writer.
     saver: tokio::sync::watch::Sender<Option<State>>,
-    /// Where settings changes are written (docs/GUI.md §4), and what was last written there.
+    /// Where settings changes are written, and what was last written there.
     /// Differs from `core.cfg` in restart-only keys until the next start.
     cfg_path: PathBuf,
     saved_cfg: Config,
@@ -477,7 +477,7 @@ pub fn reexec() -> anyhow::Error {
     anyhow::anyhow!("restarting {}: {err}", exe.display())
 }
 
-/// Local policy (review 2026-12-08 M1): save `state.json` at most this often.
+/// Local policy: save `state.json` at most this often.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// One background task writes state snapshots in order, off the async loop. Ends when the
@@ -546,7 +546,7 @@ async fn select_device(
                  shared (open \"add a computer\" on the other machine)"
             );
         }
-        // Admit frames under any candidate's key while waiting for one (H2 filter).
+        // Admit frames under any candidate's key while waiting for one.
         filter.set_keys(
             found
                 .iter()
@@ -790,7 +790,7 @@ impl Daemon {
         }
     }
 
-    /// Validate, write the config file, then apply live keys (docs/GUI.md §4). Restart-only keys
+    /// Validate, write the config file, then apply live keys. Restart-only keys
     /// are written but take effect at the next start; returns all such keys still pending.
     fn set_settings(
         &mut self,
@@ -995,7 +995,7 @@ impl Daemon {
             .on_initiate_flow(host, f, self.core.own_slot, Instant::now());
         self.exec_flow(acts).await;
         // The device just reconnected here, which can reset our slot's name (live finding,
-        // docs/QUESTIONS.md §7.6.2): re-check as soon as it is active.
+        // §7.6.2): re-check as soon as it is active.
         self.slot_check_due = true;
     }
 
@@ -1006,7 +1006,7 @@ impl Daemon {
                     self.bind_now.notify_one(); // mouse is here but not bound yet
                 }
                 // Arrival by any route (Flow, Easy-Switch button, power-on): the reconnect may
-                // have reset our slot's name (docs/QUESTIONS.md §7.6.2), so re-check now.
+                // have reset our slot's name (§7.6.2), so re-check now.
                 if !self.flow.holding() {
                     self.slot_check_due = true;
                 }
@@ -1156,7 +1156,7 @@ impl Daemon {
         if c.linked {
             debug!("device arrived (receiver link up)");
             // Arrival by any route: the reconnect may have reset our slot's name
-            // (docs/QUESTIONS.md §7.6.2), so re-check on the next activity.
+            // (§7.6.2), so re-check on the next activity.
             self.slot_check_due = true;
         } else {
             self.flow.on_device_left();
@@ -1196,7 +1196,7 @@ impl Daemon {
         }
     }
 
-    /// Hand a snapshot to the writer if state changed and the last save is old enough (M1).
+    /// Hand a snapshot to the writer if state changed and the last save is old enough.
     fn flush_state(&mut self) {
         if self.dirty && self.last_save.elapsed() >= SAVE_EVERY {
             self.dirty = false;
@@ -1257,7 +1257,7 @@ impl Daemon {
 
     /// Refresh the cached slot names/OS (§7.6, read-only; cosmetic, for the control interface).
     /// Runs after our own slot was labelled, so our entry shows what we wrote.
-    /// Start one maintenance task (review L3). `slot`: read our current slot; `full`: also name
+    /// Start one maintenance task. `slot`: read our current slot; `full`: also name
     /// our slot, write our OS once and read the labels; the linked keyboard is always checked
     /// (`kb_force` probes even after a recent miss).
     fn start_maintenance(&mut self, slot: bool, full: bool, kb_force: bool) {

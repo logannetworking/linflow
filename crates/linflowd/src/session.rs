@@ -62,7 +62,7 @@ pub async fn run(
     cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: mpsc::UnboundedSender<(String, SessEvent)>,
 ) {
-    // Sends `Down` when dropped, so a panic in the session still frees the peer (review L4).
+    // Sends `Down` when dropped, so a panic in the session still frees the peer.
     let mut guard = DownGuard {
         host: p.host.clone(),
         events: events.clone(),
@@ -184,8 +184,7 @@ fn tune(sock: &TcpStream) -> anyhow::Result<()> {
 
 /// An accepted connection that completed the whole responder handshake (§3.2) and whose first
 /// session-key frame decrypted. Only then do we know the initiator holds the ephemeral private
-/// key behind its ClientHello: a replayed ClientHello + Promote cannot get this far
-/// (review 2026-12-08 H1).
+/// key behind its ClientHello: a replayed ClientHello + Promote cannot get this far.
 pub struct Incoming {
     pub from: SocketAddrV4,
     pub sock: TcpStream,
@@ -226,7 +225,7 @@ pub async fn listen(
             let SocketAddr::V4(from) = from else {
                 continue;
             };
-            // Caps (review 2026-12-08 M3): excess connections are closed at once.
+            // Caps: excess connections are closed at once.
             let Some(slot) = Slot::take(&slots, &per_ip, *from.ip()) else {
                 debug!(%from, "incoming connection refused: too many handshakes in flight");
                 continue;
@@ -254,10 +253,10 @@ pub async fn listen(
     Ok(())
 }
 
-/// Local policy (review 2026-12-08 M3): handshakes in flight, in total and per source address.
+/// Local policy: handshakes in flight, in total and per source address.
 const MAX_HANDSHAKES: usize = 16;
 const MAX_HANDSHAKES_PER_IP: u8 = 2;
-/// Local policy (M3): the ClientHello is the first frame and small, so it gets a short deadline.
+/// Local policy: the ClientHello is the first frame and small, so it gets a short deadline.
 const CLIENT_HELLO_DEADLINE: Duration = Duration::from_secs(3);
 
 type PerIp = Arc<Mutex<HashMap<Ipv4Addr, u8>>>;
@@ -380,7 +379,7 @@ async fn accept_rest(
         .map_err(|e| anyhow!("Promote rejected: {e}"))?;
 
     // 4: the initiator's first session frame (§5.7 step 1). Decrypting it under the fresh session
-    // key is the proof of freshness (local policy, review 2026-12-08 H1).
+    // key is the proof of freshness (local policy).
     let mut session = est.session;
     let frame = timeout(step, read_frame(&mut sock, &mut dec))
         .await
@@ -572,7 +571,7 @@ mod tests {
         ));
     }
 
-    /// Review 2026-12-08 M6, spec §5.5: as the responder we never send ClientDeviceConnect
+    /// Spec §5.5: as the responder we never send ClientDeviceConnect
     /// (we answer the initiator's with ServerDeviceConnect in run.rs); we do send heartbeats.
     #[tokio::test]
     async fn sec_5_5_responder_sends_no_client_device_connect() {
@@ -607,7 +606,7 @@ mod tests {
         task.abort();
     }
 
-    /// Review 2026-12-08 L4: a session task that panics still reports `Down`.
+    /// A session task that panics still reports `Down`.
     #[tokio::test]
     async fn review_l4_panicking_session_still_reports_down() {
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -625,7 +624,7 @@ mod tests {
         assert!(matches!(ev, SessEvent::Down(r) if r.contains("panicked")));
     }
 
-    /// Review 2026-12-08 H1: replaying a captured ClientHello, Promote and first session frame
+    /// Replaying a captured ClientHello, Promote and first session frame
     /// must not yield a session (the replayed frame is under the old session key).
     #[tokio::test]
     async fn review_h1_replayed_handshake_is_rejected() {
@@ -677,7 +676,7 @@ mod tests {
         let err = format!("{:#}", res.err().expect("must be rejected"));
         assert!(err.contains("no session frame after Promote"), "{err}");
     }
-    /// Review 2026-12-08 M3: in-flight handshakes are capped per source and in total, and a
+    /// In-flight handshakes are capped per source and in total, and a
     /// finished handshake frees its slot.
     #[test]
     fn review_m3_handshake_slots_are_capped() {

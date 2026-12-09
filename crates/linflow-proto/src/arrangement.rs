@@ -281,7 +281,7 @@ impl Arrangement {
     }
 
     /// The same arrangement with `ctrl_key` (crossing requires Ctrl, §5.6.1 [CONFIRMED]) set.
-    /// Counter + 1, header unchanged. Local policy (maintainer decision 2026-12-08): a
+    /// Counter + 1, header unchanged. Local policy: a
     /// non-owner changing a group flag is §5.6.4 [OPEN]. `None` if it is already so.
     pub fn with_ctrl_required(&self, on: bool) -> Option<Self> {
         let flag = u8::from(on); // §5.6.1: each u8 flag is 0 or 1 [CONFIRMED]
@@ -314,7 +314,7 @@ impl Arrangement {
     }
 
     /// The same arrangement with `keyboard_link` (keyboard follows the mouse, §5.6.1) set.
-    /// Counter + 1, header unchanged. Local policy (maintainer decision 2026-12-09): any peer
+    /// Counter + 1, header unchanged. Local policy: any peer
     /// may change a group flag; who may is §5.6.4 [OPEN]. `None` if it is already so.
     pub fn with_keyboard_link(&self, on: bool) -> Option<Self> {
         let flag = u8::from(on); // §5.6.1: each u8 flag is 0 or 1 [CONFIRMED]
@@ -332,7 +332,7 @@ impl Arrangement {
     /// `enabled` stay with their host); empty and removed slots keep their positions.
     /// Counter + 1, header unchanged.
     ///
-    /// Local policy, on the maintainer's decision (2026-12-08): whether a non-owner may change
+    /// Local policy: whether a non-owner may change
     /// the order or layout is §5.6.4 [OPEN]. `None` for a layout without known geometry, if
     /// `order` is not exactly the named hosts (each once), or if nothing changes.
     pub fn rearranged(&self, layout: Layout, order: &[&str]) -> Option<Self> {

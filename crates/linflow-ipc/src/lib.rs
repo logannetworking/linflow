@@ -128,7 +128,7 @@ pub struct SlotStatus {
     pub keyboard_channel: u32,
 }
 
-/// The last arrangement received or pushed (spec §5.6). Read-only (PLAN.md §7, §5.6.4).
+/// The last arrangement received or pushed (spec §5.6). Read-only (§5.6.4).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
 pub struct ArrangementStatus {
     /// False until one has been received; every other field is then empty/zero.
@@ -336,7 +336,7 @@ pub trait Linflow {
     ) -> zbus::Result<Vec<String>>;
 }
 
-/// GUI-editable settings (docs/GUI.md §4): keys, value types and their D-Bus form.
+/// GUI-editable settings: keys, value types and their D-Bus form.
 pub mod settings {
     use super::{OwnedValue, Value};
 

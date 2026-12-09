@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! User configuration: `$XDG_CONFIG_HOME/linflow/config.toml`. Owned by the daemon: written
 //! (non-default values only, so new spec-tested defaults reach users) when settings change
-//! through the control interface (docs/GUI.md §4). Defaults are the spec's tested values;
+//! through the control interface. Defaults are the spec's tested values;
 //! [OPEN] items are knobs (CLAUDE.md).
 
 use std::net::Ipv4Addr;
@@ -66,7 +66,7 @@ pub struct DiscoveryConfig {
     /// Treat "absent from the first arrangement after a session where we were present" as
     /// removal. [OPEN]/untested (§8.8), off by default.
     pub removal_while_offline: bool,
-    /// No longer used (review 2026-12-08 M2: only a live session counts as presence). Still
+    /// No longer used (only a live session counts as presence). Still
     /// accepted so that existing config files load.
     pub presence_ms: u64,
 }
@@ -136,11 +136,11 @@ pub struct PolicyConfig {
     pub write_slot_name: bool,
     /// A name shorter than the one stored in the slot (§7.6.2 [OPEN]): "write" (write, read
     /// back, fall back to NUL padding; logged) or "skip" (the spec's recommendation). Default
-    /// "write": verified live 2026-12-08 on a Bolt mouse (docs/QUESTIONS.md), maintainer
-    /// decision; the read-back guards it.
+    /// "write": verified live on a Bolt mouse;
+    /// the read-back guards it.
     pub shorter_slot_name: ShorterSlotName,
-    /// Report our own keyboard slot in our arrangement entry when we push it (local policy,
-    /// see docs/QUESTIONS.md "keyboard_channel"). A macOS owner never filled it in itself.
+    /// Report our own keyboard slot in our arrangement entry when we push it (local policy).
+    /// A macOS owner never filled it in itself.
     pub assert_keyboard_channel: bool,
     /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
     /// visible effect [OPEN]).
@@ -247,7 +247,7 @@ impl Config {
 }
 
 impl Config {
-    /// Reject values the daemon cannot run with (review 2026-12-08 L4: `heartbeat_ms = 0`
+    /// Reject values the daemon cannot run with (`heartbeat_ms = 0`
     /// panicked the session task). Local policy bounds, generous on purpose.
     pub fn validate(&self) -> anyhow::Result<()> {
         let s = &self.session;
@@ -327,7 +327,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    /// Review 2026-12-08 L4: values the daemon cannot run with are rejected on load.
+    /// Values the daemon cannot run with are rejected on load.
     #[test]
     fn review_l4_config_validation() {
         assert!(Config::default().validate().is_ok());

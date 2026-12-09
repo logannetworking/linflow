@@ -60,14 +60,14 @@ struct Shared {
 struct Svc {
     shared: Arc<Mutex<Shared>>,
     cursor_moved: Arc<Notify>,
-    /// KWin's unique bus name, as last looked up (review L5).
+    /// KWin's unique bus name, as last looked up.
     kwin: Mutex<Option<String>>,
 }
 
 impl Svc {
     /// Whether a call came from KWin (our script runs inside it). Any other process on the
-    /// session bus could otherwise fake cursor positions and trigger a flow-out (review
-    /// 2026-12-08 L5; local policy). The owner is looked up again if it changed (KWin restart).
+    /// session bus could otherwise fake cursor positions and trigger a flow-out (local policy).
+    /// The owner is looked up again if it changed (KWin restart).
     async fn sent_by_kwin(&self, hdr: &Header<'_>, conn: &zbus::Connection) -> bool {
         let Some(sender) = hdr.sender().map(|s| s.as_str().to_owned()) else {
             return false;

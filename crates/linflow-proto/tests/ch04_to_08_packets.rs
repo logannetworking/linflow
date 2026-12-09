@@ -384,7 +384,7 @@ fn sec_8_8_presence_and_removal_vectors() {
     );
 }
 
-/// Local policy (maintainer decision 2026-12-08, §5.6.4 [OPEN] for non-owner edits): reordering
+/// Local policy (§5.6.4 [OPEN] for non-owner edits): reordering
 /// moves whole slot records, keeps empty slots in place and bumps the counter.
 #[test]
 fn sec_5_6_2_rearranged() {

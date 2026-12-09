@@ -83,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_target(false)
         .init();
-    // No core dumps: they would hold the device and session keys (review 2026-12-08 L1).
+    // No core dumps: they would hold the device and session keys.
     if let Err(e) =
         rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
     {

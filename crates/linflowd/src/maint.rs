@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
 //! Device slot maintenance, run as its own task so slow HID++ probes never block the main loop
-//! (review 2026-12-08 L3; local policy). The task only talks to the device and posts results;
+//! (local policy). The task only talks to the device and posts results;
 //! the main loop applies them to the lifecycle core.
 
 use linflow_hidpp::{HostOs, NameWrite, ShorterName};
@@ -47,7 +47,7 @@ pub async fn run(dm: DeviceManager, job: Job, tx: mpsc::UnboundedSender<Maint>) 
         }
     }
     // Every time, not once: reconnecting through a receiver resets the slot's name (live
-    // finding, docs/QUESTIONS.md §7.6.2). Idempotent: reads first, writes only if it differs.
+    // finding, §7.6.2). Idempotent: reads first, writes only if it differs.
     if let Some((name, shorter)) = job.name {
         match dm.set_slot_name(name, shorter).await {
             Ok(outcome) => log_name_write(&outcome),

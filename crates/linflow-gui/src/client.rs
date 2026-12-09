@@ -92,7 +92,7 @@ pub async fn restart() -> Result<(), String> {
     proxy().await?.restart().await.map_err(user_message)
 }
 
-/// The daemon's editable settings (docs/GUI.md §4).
+/// The daemon's editable settings.
 pub async fn get_settings() -> Result<BTreeMap<String, SettingValue>, String> {
     let all = proxy().await?.get_settings().await.map_err(user_message)?;
     Ok(all

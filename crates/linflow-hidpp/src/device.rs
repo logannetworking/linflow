@@ -157,7 +157,7 @@ impl<T: Transport> Device<T> {
         let idx = self.feature_index(feature)?;
         let r = self.raw_call(c, idx);
         if matches!(r, Err(HidppError::Device(_))) {
-            // The cached index may be stale: look it up again next time (review L2).
+            // The cached index may be stale: look it up again next time.
             self.features.remove(&feature);
         }
         r
@@ -165,7 +165,7 @@ impl<T: Transport> Device<T> {
 
     fn raw_call(&mut self, c: &Call, feature_index: u8) -> Result<Vec<u8>, HidppError> {
         let (feature, function, _) = c.parts();
-        // §7.0 hardening (review 2026-12-08 L2): the allow-list checks feature *ids*, but the
+        // §7.0 hardening: the allow-list checks feature *ids*, but the
         // wire carries the cached *index*. Never let another feature's call land on the index
         // cached for 0x0021, whatever the cache says.
         if feature != call::FEATURE_CRYPTO_IDENTIFIER
@@ -388,7 +388,7 @@ impl<T: Transport> Device<T> {
     /// written and the raw stored name read back. (A long report always carries 14 chunk
     /// bytes, so a short final chunk already ends in NULs on the wire.) If the raw read-back is
     /// not exactly the new name, the rest of the old length is overwritten with NULs and read
-    /// again. The outcome carries the raw read-backs for the maintainer's log.
+    /// again. The outcome carries the raw read-backs for the log.
     pub fn set_host_name(
         &mut self,
         name: &str,

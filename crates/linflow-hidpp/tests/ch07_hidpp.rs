@@ -294,7 +294,7 @@ fn sim_colliding(req: &[u8]) -> Vec<Vec<u8>> {
     sim(req)
 }
 
-/// Review 2026-12-08 L2: an allowed call never goes out on the index cached for 0x0021.
+/// An allowed call never goes out on the index cached for 0x0021.
 #[test]
 fn sec_7_0_no_call_lands_on_the_0x0021_index() {
     let mut d = Device::new(
@@ -319,7 +319,7 @@ fn sec_7_0_no_call_lands_on_the_0x0021_index() {
     }
 }
 
-/// Live 2026-12-09: a 0x1815 retry cleared the feature cache and the next crossing failed.
+/// A 0x1815 retry cleared the feature cache and the next crossing failed.
 /// A switch after the cache was cleared looks the index up, then writes.
 #[test]
 fn sec_7_5_2_switch_after_cache_cleared_still_switches() {

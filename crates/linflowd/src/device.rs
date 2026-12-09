@@ -157,11 +157,11 @@ struct Worker {
     cfg: DeviceConfig,
     handles: Vec<Handle>,
     selected: Option<DeviceIdentity>,
-    /// The last keyboard search that found nothing (review L3: the probe is slow).
+    /// The last keyboard search that found nothing (the probe is slow).
     kb_miss: Option<(DeviceIdentity, std::time::Instant)>,
 }
 
-/// Local policy (review L3): after a miss, don't probe for the linked keyboard again this soon
+/// Local policy: after a miss, don't probe for the linked keyboard again this soon
 /// unless it is active on this host.
 const KB_MISS_HOLD: Duration = Duration::from_secs(60);
 

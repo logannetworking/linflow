@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-//! GUI-editable settings (docs/GUI.md §4): read, validate and apply to a [`Config`], and
+//! GUI-editable settings: read, validate and apply to a [`Config`], and
 //! classify each key as live or restart-only. Pure: no I/O. Local policy, not protocol.
 
 use std::collections::BTreeMap;
@@ -13,8 +13,8 @@ use linflow_proto::arrangement::SLOT_COUNT;
 use crate::config::{Config, ShorterSlotName};
 
 /// Every editable key and whether a change applies without restarting the daemon.
-/// `policy.allow_sharing` is deliberately absent: sharing stays off (maintainer decision
-/// 2026-12-08; linflow does not implement clipboard transfer, spec §5.4, §9.4).
+/// `policy.allow_sharing` is deliberately absent: sharing stays off (linflow
+/// does not implement clipboard transfer, spec §5.4, §9.4).
 /// `flow.edge_pressure`/`flow.rearm_px` live in the desktop backend, which copies its settings
 /// at start; device and network keys are used when binding.
 pub const KEYS: &[(&str, bool)] = &[

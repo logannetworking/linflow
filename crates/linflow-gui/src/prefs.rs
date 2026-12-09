@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
 //! GUI-only preferences (local policy): `$XDG_CONFIG_HOME/linflow/gui.json`. Separate from the
-//! daemon's config, which the daemon owns (docs/GUI.md §4).
+//! daemon's config, which the daemon owns.
 
 use std::path::PathBuf;
 

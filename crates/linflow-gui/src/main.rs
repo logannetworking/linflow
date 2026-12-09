@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-//! linflow GUI: tray icon + status window over the daemon's D-Bus interface (docs/GUI.md).
+//! linflow GUI: tray icon + status window over the daemon's D-Bus interface.
 //!
 //! Threads: Slint's event loop owns the main thread; a tokio runtime runs the D-Bus client and
 //! the tray. Updates cross over with `upgrade_in_event_loop`.
@@ -272,7 +272,7 @@ fn main() -> anyhow::Result<()> {
             save(&p);
         }
     });
-    // Autostart is on by default (docs/GUI.md §1): once, on the first launch of an installed
+    // Autostart is on by default: once, on the first launch of an installed
     // copy, so a build-tree run never registers itself.
     {
         let mut p = prefs.borrow_mut();

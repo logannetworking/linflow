@@ -75,11 +75,11 @@ pub struct Core {
     pub device: DeviceIdentity,
     sessions: HashMap<String, Sess>,
     /// Redial backoff per (peer, address), so a failed dial to an address seen only in
-    /// discovery does not delay the verified one (review 2026-12-08 M1; local policy).
+    /// discovery does not delay the verified one (local policy).
     backoff: HashMap<(String, Ipv4Addr), Backoff>,
     /// Latest discovery source address per peer. Only a hint: discovery can be replayed with
     /// a spoofed source, so it is never persisted; `PeerRecord::last_ip` holds the address
-    /// of the last established session (review 2026-12-08 M1).
+    /// of the last established session.
     hint_ip: HashMap<String, Ipv4Addr>,
     /// Peers on a lower slot that we are waiting for to dial us, since when (§8.5).
     awaiting_dial: HashMap<String, Instant>,
@@ -92,13 +92,13 @@ pub struct Core {
     /// while UNCONFIGURED, and accept sessions from hosts not in our table.
     pub add_until: Option<Instant>,
     /// When a flag-1 InitiateDiscovery (an add round, §8.4 round 1) last arrived, per sender
-    /// channel. Gates re-adding a host that removed us (M4).
+    /// channel. Gates re-adding a host that removed us.
     add_round: HashMap<u32, Instant>,
-    /// Hosts that removed us whose stray Pings were already logged once (M4).
+    /// Hosts that removed us whose stray Pings were already logged once.
     told_removed: HashSet<String>,
 }
 
-/// Local policy (M4): how recent an add round must be for a removed host's Ping to re-add it.
+/// Local policy: how recent an add round must be for a removed host's Ping to re-add it.
 const ADD_ROUND_WINDOW: Duration = Duration::from_secs(60);
 
 /// Validate a host id for our own use (§5.6.1a, §1.2).
@@ -297,7 +297,7 @@ impl Core {
                 }
                 // Add mode started here (local policy, experiment): a flag-1 Beacon answering
                 // our flag-1 InitiateDiscovery adds its sender, as a flag-1 Ping does (§8.4).
-                // Live 2026-12-08: the Mac placed us in its arrangement after our Pings but
+                // Seen live: a macOS peer placed us in its arrangement after our Pings but
                 // never sent a Ping or dialed, so without this no session ever starts.
                 if b.flag == 1 && self.adding(now) && !self.state.peers.contains_key(&b.host_id) {
                     out.extend(self.maybe_add(b, ip, now, unix));
@@ -328,7 +328,7 @@ impl Core {
         if !trigger || p.host_id == self.host_id || !valid_peer_host_id(&p.host_id) {
             return vec![];
         }
-        // Local policy (review 2026-12-08 M4): a host that removed us is re-added only after a
+        // Local policy: a host that removed us is re-added only after a
         // new add round from its slot, or while add mode runs here. A lone flag-1 Ping is not
         // enough: it may be stray (§8.11 [OPEN]) or provoked by a replayed InitiateDiscovery.
         if self.state.removed_by.contains(&p.host_id) {
@@ -355,7 +355,7 @@ impl Core {
                 devid: p.device.devid,
                 serial: p.device.serial,
                 slot: p.channel,
-                last_ip: None, // set when a session comes up (M1)
+                last_ip: None, // set when a session comes up
                 provisional: true,
                 provisional_since: unix,
                 provisional_sessions: 0,
@@ -392,7 +392,7 @@ impl Core {
         if self.sessions.contains_key(host) {
             return out; // one session (or dial) per peer
         }
-        // The verified address first, then the one this datagram came from (M1).
+        // The verified address first, then the one this datagram came from.
         let Some(addr) = verified.into_iter().chain(std::iter::once(ip)).find(|a| {
             self.backoff
                 .get(&(host.to_owned(), *a))
@@ -406,7 +406,7 @@ impl Core {
         // §8.5 [INFERRED]: the lower channel dials. The trigger stays any discovery datagram
         // from the peer (§8.5 [CONFIRMED: live]), not only Pings: accept liberally.
         let we_dial = self.own_channel().is_some_and(|own| own < slot);
-        // A higher slot never dials (maintainer decision 2026-12-08); it waits to be dialed.
+        // A higher slot never dials (local policy); it waits to be dialed.
         if !we_dial {
             self.awaiting_dial.entry(host.to_owned()).or_insert_with(|| {
                 info!(peer = %host, peer_slot = slot, "peer is on a lower slot: waiting for it to dial us (§8.5)");
@@ -432,7 +432,7 @@ impl Core {
 
     /// Periodic work: InitiateDiscovery while configured (§8.3), provisional expiry (§8.4).
     pub fn on_tick(&mut self, now: Instant, unix: u64) -> Vec<Action> {
-        // Provisional peers are never dropped (maintainer decision 2026-12-08, overriding the
+        // Provisional peers are never dropped (local policy, overriding the
         // §8.4 step 7 [INFERRED] recommendation); only a removal (§8.8) forgets a peer.
         let _ = unix;
         let mut out = vec![];
@@ -466,7 +466,7 @@ impl Core {
             port: PORT_DISCOVERY_BROADCAST,
             payload: payload.clone(),
         });
-        // Verified address, or the discovery hint for a peer never connected (M1).
+        // Verified address, or the discovery hint for a peer never connected.
         let mut targets: Vec<Ipv4Addr> = self
             .state
             .peers
@@ -494,7 +494,7 @@ impl Core {
         self.state.peers.remove(host);
         self.backoff.retain(|(h, _), _| h != host);
         self.hint_ip.remove(host);
-        self.awaiting_dial.remove(host); // review L10
+        self.awaiting_dial.remove(host);
         let mut out = vec![Action::Persist];
         if self.sessions.contains_key(host) {
             out.push(Action::Close {
@@ -528,7 +528,7 @@ impl Core {
         now: Instant,
     ) -> Result<(), &'static str> {
         if !valid_peer_host_id(host) {
-            return Err("invalid host id"); // review L6
+            return Err("invalid host id");
         }
         let known = self.state.peers.contains_key(host);
         if !known && !self.adding(now) {
@@ -552,11 +552,10 @@ impl Core {
         Ok(())
     }
 
-    /// A session completed its handshake: its address becomes the peer's verified address
-    /// (review 2026-12-08 M1).
+    /// A session completed its handshake: its address becomes the peer's verified address.
     pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) -> Vec<Action> {
         if peer_host_id != host {
-            // Local policy (review 2026-12-08 L6): another key holder answered at this address.
+            // Local policy: another key holder answered at this address.
             // Everything on the session would be taken for `host`, removal included, so close.
             warn!(%host, %peer_host_id, "session peer is not the host we expected; closing");
             return vec![Action::Close {
@@ -623,8 +622,7 @@ impl Core {
 
     /// Whether flow may cross to `host` (§6.4: live session, device-connect done).
     /// Whether flow may cross to `host` (§6.4): only a live, device-connected session counts.
-    /// Discovery is authenticated but replayable, so it never proves presence (review
-    /// 2026-12-08 M2; local policy).
+    /// Discovery is authenticated but replayable, so it never proves presence (local policy).
     pub fn peer_present(&self, host: &str) -> bool {
         self.sessions
             .get(host)
@@ -632,7 +630,7 @@ impl Core {
     }
 
     /// Push a new layout and host order (left→right or top→bottom, §5.6.2) to every connected
-    /// peer. Local policy on the maintainer's decision (2026-12-08): a non-owner changing them
+    /// peer. Local policy: a non-owner changing them
     /// is §5.6.4 [OPEN], so the I/O layer logs what peers send back.
     pub fn rearrange(&mut self, layout: Layout, order: &[String]) -> Result<Vec<Action>, String> {
         let a = self
@@ -762,7 +760,7 @@ impl Core {
             return vec![];
         };
         if !known && !sess.via_add {
-            // Review L6: a host no longer in our table (e.g. removed meanwhile) does not get
+            // A host no longer in our table (e.g. removed meanwhile) does not get
             // to set our arrangement.
             info!(peer = %host, "arrangement from a host not in our table; ignored");
             return vec![];
@@ -1225,7 +1223,7 @@ mod tests {
         assert!(c.set_linked_keyboard(&reference(new.identity())).is_err());
     }
 
-    /// Review 2026-12-08 L6: invalid host ids are refused, and a session whose peer is not
+    /// Invalid host ids are refused, and a session whose peer is not
     /// the host we dialed is closed instead of being attributed to it.
     #[test]
     fn review_l6_host_id_checks() {
@@ -1244,7 +1242,7 @@ mod tests {
         );
     }
 
-    /// Review 2026-12-08 M1: a spoofed discovery source is only a hint. It is never persisted,
+    /// A spoofed discovery source is only a hint. It is never persisted,
     /// the verified address is dialed first, and a failing hint does not delay the verified one.
     #[test]
     fn review_m1_spoofed_source_is_a_hint_not_state() {
@@ -1302,7 +1300,7 @@ mod tests {
         );
     }
 
-    /// Review 2026-12-08 M2: discovery (replayable) never makes a peer present for crossing;
+    /// Discovery (replayable) never makes a peer present for crossing;
     /// only a live, device-connected session does (§6.4).
     #[test]
     fn review_m2_presence_needs_a_session() {
@@ -1314,7 +1312,7 @@ mod tests {
         assert!(!c.peer_present("hostA"), "a fresh Beacon is not presence");
     }
 
-    /// Review 2026-12-08 M4: after a host removes us (§8.8), a lone flag-1 Ping from it does not
+    /// After a host removes us (§8.8), a lone flag-1 Ping from it does not
     /// re-add it; a new add round (flag-1 InitiateDiscovery from its slot) does.
     #[test]
     fn review_m4_removed_host_needs_a_new_add_round() {
@@ -1402,7 +1400,7 @@ mod tests {
         assert_eq!(c.state.own_keyboard.map(|k| k.slot), Some(0));
         // Same value again: nothing.
         assert!(c.set_own_keyboard_slot(kb, 0).is_empty());
-        // A peer resets our keyboard slot (live 2026-12-09): the same value is pushed again
+        // A peer resets our keyboard slot (seen live): the same value is pushed again
         // the next time the keyboard is read here, without a new session.
         let mut reset = c.state.arrangement().unwrap();
         reset.slots[0].keyboard_channel = u32::MAX;

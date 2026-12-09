@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-//! Local cache of the shared device's master key (local policy, decided 2026-12-08), so the
+//! Local cache of the shared device's master key (local policy), so the
 //! daemon can start while the mouse is on another computer.
 //!
 //! `$XDG_STATE_HOME/linflow/device.key`, mode 0600 in a 0700 directory, kept apart from

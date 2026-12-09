@@ -470,7 +470,7 @@ export component MainWindow inherits Window {
     in property <bool> kb-pickable;
     callback kb-chosen(string);
     callback zoom-chosen(int);
-    // Daemon settings (docs/GUI.md §4). Keys are the dotted names of linflow_ipc::settings.
+    // Daemon settings. Keys are the dotted names of linflow_ipc::settings.
     in-out property <DaemonSettings> cfg;
     in property <string> settings-error;
     // Changed settings that apply after the daemon restarts, as labels.

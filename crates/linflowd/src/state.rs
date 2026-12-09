@@ -46,8 +46,7 @@ pub struct State {
     /// the control interface; local policy).
     #[serde(default)]
     pub slot_labels: Vec<linflow_ipc::DeviceSlot>,
-    /// Hosts that removed us (§8.8). Re-added only after a new add round (review 2026-12-08
-    /// M4; local policy).
+    /// Hosts that removed us (§8.8). Re-added only after a new add round (local policy).
     #[serde(default)]
     pub removed_by: BTreeSet<String>,
     /// Keyboards seen on this computer, for the linked-keyboard picker (spec §7.7.1; local
@@ -232,7 +231,7 @@ mod tests {
     }
 }
 
-/// Our slot on a specific keyboard (local policy, see docs/QUESTIONS.md "keyboard_channel").
+/// Our slot on a specific keyboard (local policy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyboardSlot {
     pub devid: u32,

@@ -15,12 +15,12 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
-/// Local policy (review 2026-12-08 H2): at most this many datagrams wait for the main loop;
+/// Local policy: at most this many datagrams wait for the main loop;
 /// more are dropped. Discovery repeats every few seconds, so a drop costs little.
 pub const QUEUE: usize = 256;
 
-/// What the receive tasks let through, checked before anything is copied (review 2026-12-08
-/// H2; local policy). A datagram must be exactly one frame (§2.3, §4.2) and either carry an
+/// What the receive tasks let through, checked before anything is copied (local policy).
+/// A datagram must be exactly one frame (§2.3, §4.2) and either carry an
 /// accepted key id or come from a known peer's address, so that a peer on another device can
 /// still be reported (§7.3). With no key accepted yet, everything is dropped.
 #[derive(Debug, Default)]

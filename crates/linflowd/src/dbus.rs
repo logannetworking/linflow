@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-//! The control interface on the session bus (local policy, docs/GUI.md §3). Serves the latest
+//! The control interface on the session bus (local policy). Serves the latest
 //! [`Status`] from a watch channel and emits `PropertiesChanged` for each field that changed.
 //! The daemon loop never waits on D-Bus: it only writes the watch channel.
 

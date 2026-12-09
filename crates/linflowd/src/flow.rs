@@ -81,7 +81,7 @@ impl Flow {
         self.holder = Holder::Us;
     }
 
-    /// New settings, applied live (docs/GUI.md §4).
+    /// New settings, applied live.
     pub fn set_config(&mut self, cfg: FlowConfig, policy: PolicyConfig) {
         self.cfg = cfg;
         self.policy = policy;

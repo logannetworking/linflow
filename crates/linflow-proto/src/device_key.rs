@@ -95,7 +95,7 @@ impl DeviceKey {
     /// Buffers with endianness 1 (spec §2.1, §1.4).
     pub fn derive(identity: DeviceIdentity, identifier: &DeviceIdentifier) -> Self {
         let preimage = Self::preimage(identity, identifier);
-        // Hash straight into the secret, with no plain copy of the key (review L1).
+        // Hash straight into the secret, with no plain copy of the key.
         let key = Secret32::from_fn(|out| {
             let mut h = Sha256::new();
             h.update(preimage.as_slice());

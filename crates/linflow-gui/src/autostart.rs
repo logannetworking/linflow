@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-//! Start the GUI (tray only) at login through an XDG autostart entry (local policy,
-//! docs/GUI.md §1): `$XDG_CONFIG_HOME/autostart/<app id>.desktop`.
+//! Start the GUI (tray only) at login through an XDG autostart entry (local policy):
+//! `$XDG_CONFIG_HOME/autostart/<app id>.desktop`.
 
 use std::path::{Path, PathBuf};
 
@@ -37,7 +37,7 @@ pub fn set(on: bool) -> anyhow::Result<()> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    // Atomic: a half-written entry is never picked up at login (review L9).
+    // Atomic: a half-written entry is never picked up at login.
     let tmp = p.with_extension("desktop.tmp");
     std::fs::write(&tmp, body).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))
@@ -61,7 +61,7 @@ fn entry(exe: &Path) -> anyhow::Result<String> {
         bail!("the program path has characters an autostart entry can't hold: {s}");
     }
     // Always quoted: inside quotes, the Desktop Entry spec's other reserved characters
-    // (space, ', ;, &, |, <, >, (, ), *, ?, #, ~, tab) need no escaping (review L9).
+    // (space, ', ;, &, |, <, >, (, ), *, ?, #, ~, tab) need no escaping.
     let exec = format!("\"{s}\"");
     Ok(format!(
         "[Desktop Entry]\n\

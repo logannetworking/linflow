@@ -124,7 +124,7 @@ impl ksni::Tray for Tray {
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
             title: "linflow".to_owned(),
-            // Plasma renders this as rich text; host ids come from the network (review L9).
+            // Plasma renders this as rich text; host ids come from the network.
             description: escape_markup(&self.view.summary),
             ..Default::default()
         }
