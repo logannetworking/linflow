@@ -3,7 +3,7 @@
 //! decoded packets and session events with an injected clock; outputs are [`Action`]s that the
 //! I/O layer executes. No sockets, no HID++ here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
@@ -88,7 +88,15 @@ pub struct Core {
     /// started on the native side, §8.4): until then, broadcast flag-1 InitiateDiscovery even
     /// while UNCONFIGURED, and accept sessions from hosts not in our table.
     pub add_until: Option<Instant>,
+    /// When a flag-1 InitiateDiscovery (an add round, §8.4 round 1) last arrived, per sender
+    /// channel. Gates re-adding a host that removed us (M4).
+    add_round: HashMap<u32, Instant>,
+    /// Hosts that removed us whose stray Pings were already logged once (M4).
+    told_removed: HashSet<String>,
 }
+
+/// Local policy (M4): how recent an add round must be for a removed host's Ping to re-add it.
+const ADD_ROUND_WINDOW: Duration = Duration::from_secs(60);
 
 /// Validate a host id for our own use (§5.6.1a, §1.2).
 pub fn valid_own_host_id(h: &str) -> bool {
@@ -110,6 +118,8 @@ impl Core {
             last_initiate: None,
             removed_by: None,
             add_until: None,
+            add_round: HashMap::new(),
+            told_removed: HashSet::new(),
         }
     }
 
@@ -250,6 +260,9 @@ impl Core {
         let ip = *from.ip();
         match pkt {
             DiscoveryPacket::Initiate(i) => {
+                if i.flag == 1 {
+                    self.add_round.insert(i.channel, now);
+                }
                 // Answer with a unicast Beacon to the port it arrived on (§4.4 step 2, §8.3).
                 let Some(a) = self.announce(i.flag, local_port) else {
                     return vec![];
@@ -310,6 +323,23 @@ impl Core {
         };
         if !trigger || p.host_id == self.host_id || !valid_peer_host_id(&p.host_id) {
             return vec![];
+        }
+        // Local policy (review 2026-12-08 M4): a host that removed us is re-added only after a
+        // new add round from its slot, or while add mode runs here. A lone flag-1 Ping is not
+        // enough: it may be stray (§8.11 [OPEN]) or provoked by a replayed InitiateDiscovery.
+        if self.state.removed_by.contains(&p.host_id) {
+            let round = self
+                .add_round
+                .get(&p.channel)
+                .is_some_and(|t| now.duration_since(*t) <= ADD_ROUND_WINDOW);
+            if !round && !self.adding(now) {
+                if self.told_removed.insert(p.host_id.clone()) {
+                    info!(peer = %p.host_id, "flag-1 Ping from a host that removed us, outside an add round: not re-adding");
+                }
+                return vec![];
+            }
+            self.state.removed_by.remove(&p.host_id);
+            self.told_removed.remove(&p.host_id);
         }
         info!(peer = %p.host_id, slot = p.channel, %ip, "add trigger: provisional peer");
         if self.add_until.take().is_some() {
@@ -727,6 +757,7 @@ impl Core {
         if was_present || (first && removal_offline && seen_before) {
             info!(peer = %host, "removed from the arrangement (§8.8)");
             self.removed_by = Some(host.to_owned());
+            self.state.removed_by.insert(host.to_owned());
             out.extend(self.forget_peer(host));
         }
         out
@@ -1131,6 +1162,39 @@ mod tests {
         let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 0, 59870)));
         c.on_discovery(from(5), 59870, &b, now + Duration::from_secs(601), 0);
         assert!(!c.peer_present("hostA"), "a fresh Beacon is not presence");
+    }
+
+    /// Review 2026-12-08 M4: after a host removes us (§8.8), a lone flag-1 Ping from it does not
+    /// re-add it; a new add round (flag-1 InitiateDiscovery from its slot) does.
+    #[test]
+    fn review_m4_removed_host_needs_a_new_add_round() {
+        let (mut c, now) = added_and_connected();
+        c.on_settings("hostA", &settings("present"));
+        c.on_settings("hostA", &settings("removed"));
+        assert!(!c.state.peers.contains_key("hostA"), "removed (§8.8)");
+        assert!(c.state.removed_by.contains("hostA"));
+        c.on_session_down("hostA", now);
+
+        let ping = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
+        let t = now + Duration::from_secs(5);
+        c.on_discovery(from(5), 59870, &ping, t, 0);
+        assert!(!c.state.peers.contains_key("hostA"), "stray Ping ignored");
+
+        let init = DiscoveryPacket::Initiate(InitiateDiscovery {
+            device: DEV,
+            channel: 1,
+            flag: 1,
+        });
+        c.on_discovery(from(5), 59870, &init, t, 0);
+        // Too late: the round is older than the window.
+        c.on_discovery(from(5), 59870, &ping, t + Duration::from_secs(61), 0);
+        assert!(!c.state.peers.contains_key("hostA"));
+        // A fresh round re-adds it, and the host is no longer marked as having removed us.
+        let t2 = t + Duration::from_secs(70);
+        c.on_discovery(from(5), 59870, &init, t2, 0);
+        c.on_discovery(from(5), 59870, &ping, t2 + Duration::from_secs(1), 0);
+        assert!(c.state.peers.contains_key("hostA"));
+        assert!(!c.state.removed_by.contains("hostA"));
     }
 
     #[test]

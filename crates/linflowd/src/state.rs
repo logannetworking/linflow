@@ -2,7 +2,7 @@
 //! Persistent local state (spec §8.2): `$XDG_STATE_HOME/linflow/state.json`, mode 0600,
 //! atomic writes. Holds NO secrets: the derived device key lives separately in `keycache.rs`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -33,6 +33,10 @@ pub struct State {
     /// the control interface; local policy).
     #[serde(default)]
     pub slot_labels: Vec<linflow_ipc::DeviceSlot>,
+    /// Hosts that removed us (§8.8). Re-added only after a new add round (review 2026-12-08
+    /// M4; local policy).
+    #[serde(default)]
+    pub removed_by: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
