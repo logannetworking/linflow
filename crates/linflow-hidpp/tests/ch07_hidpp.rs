@@ -440,6 +440,8 @@ fn sim_name(req: &[u8]) -> Vec<Vec<u8>> {
             reply[4..10].copy_from_slice(&[0, 1, 0, 0, len, 24]);
         }
         (0x0b, 3) => STORED.with(|s| {
+            reply[4] = req[4];
+            reply[5] = req[5];
             let s = s.borrow();
             let chunk = s.get(off..).unwrap_or(&[]);
             let k = chunk.len().min(14);
@@ -517,4 +519,28 @@ fn sec_7_6_2_shorter_name_nul_padded_when_length_kept() {
     assert_eq!(plain_read_back, format!("hostA{}-name", "\\x00".repeat(9)));
     assert_eq!(padded_read_back, format!("hostA{}", "\\x00".repeat(19)));
     assert_eq!(d.host_name(0).unwrap().0, "hostA");
+}
+
+/// A reply whose echoed slot differs from the request is not taken as the answer (§7.6.2:
+/// fn 1/fn 3 replies echo host_index; local policy against late replies).
+#[test]
+fn sec_7_6_2_reply_echo_checked() {
+    fn wrong_slot(req: &[u8]) -> Vec<Vec<u8>> {
+        let mut r = sim_slots(req);
+        if let Some(rep) = r.first_mut() {
+            if rep[2] == 0x0b && matches!(rep[3] >> 4, 1 | 3) {
+                rep[4] = rep[4].wrapping_add(1);
+            }
+        }
+        r
+    }
+    let mut d = Device::new(
+        MockTransport {
+            responder: Some(wrong_slot),
+            ..Default::default()
+        },
+        1,
+    );
+    assert!(matches!(d.host_name(0), Err(HidppError::WrongEcho)));
+    assert!(matches!(d.host_slots(), Err(HidppError::WrongEcho)));
 }

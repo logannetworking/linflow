@@ -29,6 +29,8 @@ pub enum HidppError {
     Unsupported(u16),
     #[error("short reply")]
     ShortReply,
+    #[error("reply is for another request (echoed slot/offset differ)")]
+    WrongEcho,
 }
 
 /// 0x0003 fn 0 values needed for the device key (spec §7.3).
@@ -158,6 +160,9 @@ impl<T: Transport> Device<T> {
     fn raw_call(&mut self, c: &Call, feature_index: u8) -> Result<Vec<u8>, HidppError> {
         let (_, function, _) = c.parts();
         let req = call::build_request(c, self.device_index, feature_index)?;
+        // Replies carry no request id: drop anything still queued so a late reply to an
+        // earlier (timed-out) call is never taken for this one (local policy, §7.1).
+        self.transport.drain(CrateOnly::new())?;
         self.transport.write_report(CrateOnly::new(), &req)?;
         if !c.expects_reply() {
             return Ok(Vec::new());
@@ -268,12 +273,19 @@ impl<T: Transport> Device<T> {
     /// The slot's name bytes exactly as stored (`name_len` of them), and `name_max_len`.
     fn host_name_raw(&mut self, host_index: u8) -> Result<(Vec<u8>, u8), HidppError> {
         let info = self.call(&Call::HostsGetHostInfo { host_index })?;
+        if info.first() != Some(&host_index) {
+            return Err(HidppError::WrongEcho); // §7.6.2: payload starts with host_index
+        }
         let len = usize::from(*info.get(4).ok_or(HidppError::ShortReply)?);
         let max = *info.get(5).ok_or(HidppError::ShortReply)?;
         let mut name = Vec::with_capacity(len);
         while name.len() < len {
             let offset = u8::try_from(name.len()).map_err(|_| HidppError::ShortReply)?;
             let p = self.call(&Call::HostsGetFriendlyName { host_index, offset })?;
+            // §7.6.2: the reply echoes host_index and byte_offset.
+            if p.first() != Some(&host_index) || p.get(1) != Some(&offset) {
+                return Err(HidppError::WrongEcho);
+            }
             let chunk = p.get(2..16).ok_or(HidppError::ShortReply)?;
             let take = (len - name.len()).min(14);
             name.extend_from_slice(&chunk[..take]);
@@ -290,6 +302,9 @@ impl<T: Transport> Device<T> {
         let mut out = Vec::with_capacity(usize::from(nb));
         for host_index in 0..nb {
             let info = self.call(&Call::HostsGetHostInfo { host_index })?;
+            if info.first() != Some(&host_index) {
+                return Err(HidppError::WrongEcho);
+            }
             let paired = info.get(1).is_some_and(|s| *s != 0);
             let name = self.host_name(host_index).map(|(n, _)| n)?;
             let os = self

@@ -31,6 +31,12 @@ pub trait Transport: Send {
     /// Read one report, waiting at most `timeout`. `Ok(None)` on timeout.
     #[doc(hidden)]
     fn read_report(&mut self, token: CrateOnly, timeout: Duration) -> io::Result<Option<Vec<u8>>>;
+    /// Discard reports already queued (late replies to calls that timed out), so they cannot
+    /// be taken for the answer to the next request. Default: nothing queued to discard.
+    #[doc(hidden)]
+    fn drain(&mut self, _token: CrateOnly) -> io::Result<usize> {
+        Ok(0)
+    }
 }
 
 /// A `/dev/hidrawN` node.
@@ -83,6 +89,32 @@ impl Transport for Hidraw {
                 Err(e) => return Err(e.into()),
             }
         }
+    }
+
+    fn drain(&mut self, _: CrateOnly) -> io::Result<usize> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let zero = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let mut n = 0;
+        // Bounded: a device streaming notifications must not keep us here.
+        while n < 64 {
+            let fd = self.file.as_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            match poll(&mut fds, Some(&zero)) {
+                Ok(0) => break,
+                Ok(_) => {
+                    let mut buf = [0u8; 64];
+                    let _ = self.file.read(&mut buf)?;
+                    buf.zeroize(); // may hold identifier bytes (0x0021 replies)
+                    n += 1;
+                }
+                Err(rustix::io::Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(n)
     }
 }
 

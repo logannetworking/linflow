@@ -86,12 +86,13 @@ sessions. Raw logs are local only; nothing below contains secrets.
   and crossing followed the new edges (Linux above Mac: Bottom edge). Over the 10 s after each push it
   sent no SettingsPacket or acknowledgement, only flow traffic (SetCurrentHost, InitiateFlow). Two
   pushes 2 s apart (counter 24 then 25) were both taken. Never sent: corner layouts (still [OPEN]).
-- **§7.6.2 shorter names, 2026-12-08 (unexplained).** With `policy.shorter_slot_name = "write"`,
-  our slot (slot 1 on the device, wire 0) held "Logitech Bolt receiver" (22 bytes). A plain 13-byte
-  write was read back exactly (name_len 13). Within 0.5 s a full read of all three slots showed our
-  slot back at "Logitech Bolt receiver". The Mac's slot (wire 1, previously its host name), which we
-  never write, showed the same string. Question: does the device or receiver reset names on its own,
-  or did the Mac's software rewrite them? Before that run, two daemon starts each saw every 0x1815
-  call fail after a flow-in (fn 0 reported 0 hosts, name read timeout, fn 8 error 0x07 invalid
-  function). The next start worked first time. Cause unknown; failed reads now leave the cached
-  labels alone, and slot calls retry once after clearing the feature cache.
+- **§7.6.2 shorter names, answered live 2026-12-08 (Bolt mouse).** A plain shorter write works:
+  our slot went from "Logitech Bolt receiver" (22 bytes) to `myhost` (13), read back exactly
+  with `name_len` 13, and stayed through flow out/in. No padding or terminator was needed. (Every
+  fn 4 long report already NUL-fills the rest of its 14-byte chunk.) The macOS peer's Flow screen
+  shows our host id either way, so the slot name is only cosmetic.
+- **HID++ replies have no request id (§7.1), live 2026-12-08.** After a timeout, the late reply stayed
+  queued on the hidraw fd and was taken as the answer to the next call with the same feature and
+  function. Seen as: fn 0 reporting 0 hosts, fn 8 error 0x07, one slot's name read under another.
+  Fixed by local policy: drain queued reports before each request, and check that 0x1815 fn 1/3
+  replies echo the slot and offset requested (§7.6.2).
