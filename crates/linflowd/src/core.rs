@@ -47,6 +47,8 @@ struct Sess {
     started: Option<Instant>,
     /// The address dialed, or the one the peer dialed us from.
     addr: Option<Ipv4Addr>,
+    /// Accepted from a host not in our table because add mode was on.
+    via_add: bool,
     established: bool,
     device_connected: bool,
     settings_seen: u32,
@@ -522,7 +524,11 @@ impl Core {
         from: Ipv4Addr,
         now: Instant,
     ) -> Result<(), &'static str> {
-        if !self.state.peers.contains_key(host) && !self.adding(now) {
+        if !valid_peer_host_id(host) {
+            return Err("invalid host id"); // review L6
+        }
+        let known = self.state.peers.contains_key(host);
+        if !known && !self.adding(now) {
             return Err("host is not in our peer table");
         }
         if self.sessions.contains_key(host) {
@@ -536,6 +542,7 @@ impl Core {
             Sess {
                 started: Some(now),
                 addr: Some(from),
+                via_add: !known,
                 ..Default::default()
             },
         );
@@ -546,7 +553,12 @@ impl Core {
     /// (review 2026-12-08 M1).
     pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) -> Vec<Action> {
         if peer_host_id != host {
-            warn!(%host, %peer_host_id, "ServerHello host_id differs from discovery host_id");
+            // Local policy (review 2026-12-08 L6): another key holder answered at this address.
+            // Everything on the session would be taken for `host`, removal included, so close.
+            warn!(%host, %peer_host_id, "session peer is not the host we expected; closing");
+            return vec![Action::Close {
+                host: host.to_owned(),
+            }];
         }
         let Some(s) = self.sessions.get_mut(host) else {
             return vec![];
@@ -682,9 +694,16 @@ impl Core {
         }
         let removal_offline = self.cfg.discovery.removal_while_offline;
         let own_kb = self.own_keyboard(a);
+        let known = self.state.peers.contains_key(host);
         let Some(sess) = self.sessions.get_mut(host) else {
             return vec![];
         };
+        if !known && !sess.via_add {
+            // Review L6: a host no longer in our table (e.g. removed meanwhile) does not get
+            // to set our arrangement.
+            info!(peer = %host, "arrangement from a host not in our table; ignored");
+            return vec![];
+        }
         let first = sess.settings_seen == 0;
         sess.settings_seen += 1;
         let mut out = vec![Action::ArrangementChanged, Action::Persist];
@@ -1092,6 +1111,25 @@ mod tests {
         );
         assert_eq!(c.state.arrangement().unwrap().ctrl_required(), !was);
         assert!(c.set_ctrl_required(!was).is_err());
+    }
+
+    /// Review 2026-12-08 L6: invalid host ids are refused, and a session whose peer is not
+    /// the host we dialed is closed instead of being attributed to it.
+    #[test]
+    fn review_l6_host_id_checks() {
+        let mut c = core();
+        c.start_add(Instant::now(), 120);
+        let now = Instant::now();
+        assert!(c.on_incoming(REMOVED_HOST_ID, OWNER_IP, now).is_err());
+        assert!(c.on_incoming("", OWNER_IP, now).is_err());
+
+        let (mut c, _) = added_and_connected();
+        assert_eq!(
+            c.on_session_up("hostA", "hostZ"),
+            vec![Action::Close {
+                host: "hostA".into()
+            }]
+        );
     }
 
     /// Review 2026-12-08 M1: a spoofed discovery source is only a hint. It is never persisted,
