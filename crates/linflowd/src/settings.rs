@@ -32,6 +32,8 @@ pub const KEYS: &[(&str, bool)] = &[
     (k::DEVICE_INDEX, false),
     (k::INTERFACE, false),
     (k::UNICAST_TARGETS, false),
+    (k::SESSION_LISTEN, false),
+    (k::SESSION_DIAL, false),
 ];
 
 const MAX_TARGETS: usize = 16;
@@ -77,6 +79,8 @@ fn read(cfg: &Config, key: &str) -> Option<SettingValue> {
                 .map(ToString::to_string)
                 .collect(),
         ),
+        k::SESSION_LISTEN => Bool(cfg.session.listen),
+        k::SESSION_DIAL => Bool(cfg.session.dial),
         _ => return None,
     })
 }
@@ -116,6 +120,8 @@ fn set(cfg: &mut Config, key: &str, v: &SettingValue) -> Result<(), String> {
                 _ => return Err("expected \"skip\" or \"write\"".into()),
             }
         }
+        k::SESSION_LISTEN => cfg.session.listen = bool_of(v)?,
+        k::SESSION_DIAL => cfg.session.dial = bool_of(v)?,
         k::DEBOUNCE_MS => cfg.flow.debounce_ms = ms_of(v)?,
         k::COOLDOWN_MS => cfg.flow.cooldown_ms = ms_of(v)?,
         k::EDGE_PRESSURE => cfg.flow.edge_pressure = ranged(v, 1, 1000)?,

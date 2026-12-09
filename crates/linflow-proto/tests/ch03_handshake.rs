@@ -4,8 +4,8 @@
 
 use linflow_proto::error::{FrameError, HandshakeError};
 use linflow_proto::handshake::{
-    ClientHello, DheParams, Initiator, InitiatorParams, KeyBlob, PromoteConnection, ServerHello,
-    X25519AsymmetricKey, X25519Params,
+    ClientHello, DheParams, Initiator, InitiatorParams, KeyBlob, PromoteConnection, Responder,
+    ResponderParams, ServerHello, X25519AsymmetricKey, X25519Params,
 };
 use linflow_proto::message::Message;
 use linflow_proto::secret::Secret32;
@@ -216,3 +216,114 @@ fn sec_2_5_both_directions_share_one_key() {
 
 #[allow(dead_code)]
 fn _types(_: DheParams, _: X25519Params) {}
+
+// ---------------------------------------------------------------- responder
+
+fn responder_params() -> ResponderParams {
+    ResponderParams {
+        session_guid: std::array::from_fn(|i| 0x30 + i as u8),
+        responder_seq0: tv::uint(&["server_hello", "responder_seq0"]),
+        initiator_seq0: tv::uint(&["server_hello", "initiator_seq0"]),
+        key_blob_id: [0xb0; 32],
+        private_key: Secret32::new([0x22; 32]),
+    }
+}
+
+fn client_hello() -> ClientHello {
+    ClientHello::from_bytes(&tv::bytes(&["client_hello", "client_hello"])).unwrap()
+}
+
+#[test]
+fn sec_3_5_responder_answers_with_server_hello_vector() {
+    let (r, sh) = Responder::on_client_hello("hostA", &client_hello(), responder_params()).unwrap();
+    assert_eq!(sh.to_bytes(), tv::bytes(&["server_hello", "server_hello"]));
+    assert_eq!(r.initiator_host_id(), "testhost");
+}
+
+#[test]
+fn sec_3_5_responder_session_frames() {
+    let (r, _) = Responder::on_client_hello("hostA", &client_hello(), responder_params()).unwrap();
+    let promote =
+        PromoteConnection::from_bytes(&tv::bytes(&["client_hello", "promote_connection"])).unwrap();
+    let est = r.on_promote(&promote).unwrap();
+    assert_eq!(est.peer_host_id, "testhost");
+    let mut s = est.session;
+    assert_eq!(s.role, Role::Responder);
+    // Opens the initiator's frames in order (§3.5).
+    let payload = tv::bytes(&["session_frames", "initiator_payload(Heartbeat testhost)"]);
+    for name in [
+        "initiator_first_frame(iv=404142..4b, random=aa, seq=initiator_seq0)",
+        "initiator_second_frame(iv=606162..6b, random=aa, seq=initiator_seq0+1)",
+    ] {
+        assert_eq!(
+            s.open(&tv::bytes(&["session_frames", name])).unwrap(),
+            payload
+        );
+    }
+    // Seals its own first frame exactly as the vector.
+    let iv: [u8; 12] = std::array::from_fn(|i| 0x50 + i as u8);
+    let out = tv::bytes(&[
+        "session_frames",
+        "responder_payload(GlobalData SetOwner hostA)",
+    ]);
+    assert_eq!(
+        s.seal_with(&iv, &[0xbb, 0xcc], &out),
+        tv::bytes(&[
+            "session_frames",
+            "responder_first_frame(iv=505152..5b, random=bbcc, seq=responder_seq0)"
+        ])
+    );
+}
+
+#[test]
+fn sec_3_4_responder_requirements() {
+    type Mutate = fn(&mut ClientHello);
+    let cases: [(&str, Mutate); 5] = [
+        ("empty host", |c| c.host_id.clear()),
+        ("suite", |c| c.cipher_suite.push('x')),
+        ("digest", |c| c.dhe.digest_name = "SHA2-256".into()),
+        ("key length", |c| c.dhe.key_length = 16),
+        ("count", |c| c.dhe.count = 2),
+    ];
+    for (name, mutate) in cases {
+        let mut ch = client_hello();
+        mutate(&mut ch);
+        assert!(
+            matches!(
+                Responder::on_client_hello("hostA", &ch, responder_params()),
+                Err(HandshakeError::Rejected(_))
+            ),
+            "{name}"
+        );
+    }
+    let mut ch = client_hello();
+    ch.dhe.public_key = KeyBlob::new(X25519AsymmetricKey {
+        public_key: [0; 32],
+        ..ch.dhe.public_key.key.clone()
+    });
+    assert!(matches!(
+        Responder::on_client_hello("hostA", &ch, responder_params()),
+        Err(HandshakeError::ZeroSharedSecret)
+    ));
+}
+
+#[test]
+fn sec_3_3_responder_promote_host_must_match() {
+    let (r, _) = Responder::on_client_hello("hostA", &client_hello(), responder_params()).unwrap();
+    let other = PromoteConnection {
+        host_id: "someone-else".into(),
+    };
+    assert!(matches!(
+        r.on_promote(&other),
+        Err(HandshakeError::Rejected(_))
+    ));
+}
+
+#[test]
+fn sec_3_3_responder_fresh_values_per_connection() {
+    use linflow_proto::entropy::OsEntropy;
+    let a = ResponderParams::random(&mut OsEntropy);
+    let b = ResponderParams::random(&mut OsEntropy);
+    assert_ne!(a.session_guid, b.session_guid);
+    assert_ne!(a.private_key, b.private_key);
+}

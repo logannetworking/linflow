@@ -398,3 +398,135 @@ pub struct Established {
     pub session: Session,
     pub peer_host_id: String,
 }
+
+// ---------------------------------------------------------------- responder
+
+/// Per-connection fresh values for the responder (§3.3: the responder picks the GUID and both
+/// sequence starts at random; §3.4: its own key blob id and ephemeral key). Contains the
+/// ephemeral private key.
+pub struct ResponderParams {
+    pub session_guid: [u8; 16],
+    pub responder_seq0: u64,
+    pub initiator_seq0: u64,
+    pub key_blob_id: [u8; 32],
+    pub private_key: Secret32,
+}
+
+impl std::fmt::Debug for ResponderParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResponderParams").finish_non_exhaustive()
+    }
+}
+
+impl ResponderParams {
+    /// Fresh random values and a fresh ephemeral key pair. Call once per connection.
+    pub fn random(rng: &mut impl Entropy) -> Self {
+        Self {
+            session_guid: rng.array(),
+            responder_seq0: u64::from_be_bytes(rng.array()),
+            initiator_seq0: u64::from_be_bytes(rng.array()),
+            key_blob_id: rng.array(),
+            private_key: Secret32::new(rng.array()),
+        }
+    }
+}
+
+/// Responder after sending ServerHello, waiting for PromoteConnection.
+#[derive(Debug)]
+pub struct Responder {
+    initiator_host_id: String,
+    session: Session,
+}
+
+impl Responder {
+    /// Check a ClientHello (§3.4 responder requirements), derive the session key (§2.5) and build
+    /// the ServerHello to send under the device key. On error: close without answering (§3.6).
+    pub fn on_client_hello(
+        own_host_id: &str,
+        ch: &ClientHello,
+        params: ResponderParams,
+    ) -> Result<(Self, ServerHello), HandshakeError> {
+        let theirs = &ch.dhe;
+        if ch.host_id.is_empty() {
+            return Err(HandshakeError::Rejected("empty initiator host_id"));
+        }
+        // spec §3.4 responder requirements [INFERRED: the only suite ever observed]
+        if ch.cipher_suite != CIPHER_SUITE {
+            return Err(HandshakeError::Rejected("cipher_suite"));
+        }
+        if theirs.digest_name != kdf::DIGEST_NAME
+            || theirs.key_length != kdf::KEY_LENGTH
+            || theirs.count != kdf::COUNT
+        {
+            return Err(HandshakeError::Rejected("KDF parameters"));
+        }
+
+        let secret = StaticSecret::from(*params.private_key.expose());
+        let public = PublicKey::from(&secret);
+        let shared = secret.diffie_hellman(&PublicKey::from(theirs.public_key.key.public_key));
+        if !shared.was_contributory() {
+            return Err(HandshakeError::ZeroSharedSecret);
+        }
+        let shared_bytes = Zeroizing::new(shared.to_bytes());
+
+        // Echo everything but the key blob (§3.4 echo table [CONFIRMED]).
+        let ours = KeyBlob::new(X25519AsymmetricKey {
+            id: params.key_blob_id,
+            name: String::new(),
+            description: String::new(),
+            is_private: 0,
+            public_key: public.to_bytes(),
+        });
+        let mut salt = Writer::new();
+        salt.byte_vector(&theirs.salt)
+            .bytes(&theirs.public_key.raw)
+            .bytes(&ours.raw);
+        let key = kdf::derive_session_key(&shared_bytes, salt.as_bytes(), theirs.count);
+
+        let sh = ServerHello {
+            host_id: own_host_id.to_owned(),
+            session_guid: params.session_guid,
+            responder_seq0: params.responder_seq0,
+            initiator_seq0: params.initiator_seq0,
+            cipher_suite: ch.cipher_suite.clone(),
+            dhe: DheParams {
+                public_key: ours,
+                ..theirs.clone()
+            },
+        };
+        let session = Session::new(
+            Role::Responder,
+            KeyId(theirs.key_id),
+            key,
+            params.session_guid,
+            params.responder_seq0,
+            params.initiator_seq0,
+        );
+        Ok((
+            Self {
+                initiator_host_id: ch.host_id.clone(),
+                session,
+            },
+            sh,
+        ))
+    }
+
+    /// The initiator's host id from its ClientHello.
+    pub fn initiator_host_id(&self) -> &str {
+        &self.initiator_host_id
+    }
+
+    /// Accept the PromoteConnection; its host id must match the ClientHello's. Local policy:
+    /// the spec gives the field (§3.3) but no rule for a mismatch.
+    pub fn on_promote(self, p: &PromoteConnection) -> Result<Established, HandshakeError> {
+        if p.host_id != self.initiator_host_id {
+            return Err(HandshakeError::Rejected(
+                "Promote host_id differs from ClientHello",
+            ));
+        }
+        Ok(Established {
+            session: self.session,
+            peer_host_id: self.initiator_host_id,
+        })
+    }
+}

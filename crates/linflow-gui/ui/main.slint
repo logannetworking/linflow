@@ -54,6 +54,8 @@ export struct DaemonSettings {
     hidraw: string,
     interface: string,
     unicast-targets: string,
+    listen: bool,
+    dial: bool,
 }
 
 global Theme {
@@ -822,6 +824,26 @@ export component MainWindow inherits Window {
                             text: root.cfg.unicast-targets;
                             accepted(t) => { root.set-text("network.unicast_targets", t); }
                             changed has-focus => { if (!self.has-focus) { root.set-text("network.unicast_targets", self.text); } }
+                        }
+                    }
+                    SettingRow {
+                        label: "Connect to other computers";
+                        note: "Needs a restart";
+                        info-title: "Connect to other computers";
+                        info: "Normal operation: linflow opens the connection. Turn off only to test whether the other computer connects by itself.";
+                        Switch {
+                            checked <=> root.cfg.dial;
+                            toggled => { root.set-bool("session.dial", self.checked); }
+                        }
+                    }
+                    SettingRow {
+                        label: "Accept incoming connections";
+                        note: "Experimental. Needs a restart";
+                        info-title: "Accept incoming connections";
+                        info: "Listens on TCP 59869 for computers already in your group. Every packet they send is logged.";
+                        Switch {
+                            checked <=> root.cfg.listen;
+                            toggled => { root.set-bool("session.listen", self.checked); }
                         }
                     }
                 }

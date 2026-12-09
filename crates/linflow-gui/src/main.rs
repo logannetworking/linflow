@@ -66,6 +66,8 @@ fn daemon_settings(v: &settings_view::SettingsView) -> DaemonSettings {
         hidraw: v.hidraw.as_str().into(),
         interface: v.interface.as_str().into(),
         unicast_targets: v.unicast_targets.as_str().into(),
+        listen: v.listen,
+        dial: v.dial,
     }
 }
 

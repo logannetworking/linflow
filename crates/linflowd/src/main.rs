@@ -280,6 +280,7 @@ async fn dial(cfg: &config::Config, ip: Ipv4Addr, secs: u64) -> anyhow::Result<(
             own_channel: u32::from(own),
             cfg: cfg.session.clone(),
         },
+        None,
         cmd_rx,
         ev_tx,
     ));

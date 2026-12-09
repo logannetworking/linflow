@@ -59,6 +59,8 @@ pub enum HandshakeError {
     Decode(#[from] DecodeError),
     #[error("ServerHello check failed: {0}")]
     Check(&'static str),
+    #[error("ClientHello or Promote rejected: {0}")]
+    Rejected(&'static str),
     #[error("X25519 result is all zero")]
     ZeroSharedSecret,
 }

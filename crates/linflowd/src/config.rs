@@ -94,6 +94,12 @@ pub struct SessionConfig {
     pub backoff_max_ms: u64,
     /// A session lasting this long resets the backoff (§8.7).
     pub backoff_reset_ms: u64,
+    /// Accept sessions on TCP 59869 from peers in our table. Optional for a client and never
+    /// exercised against a native peer (§8.5 [OPEN]); off by default.
+    pub listen: bool,
+    /// Dial configured peers when their discovery arrives (§8.5 [CONFIRMED]: the only way a
+    /// client was ever connected). Turning it off is for experiments with `listen`.
+    pub dial: bool,
 }
 
 impl Default for SessionConfig {
@@ -106,6 +112,8 @@ impl Default for SessionConfig {
             backoff_min_ms: 2000,
             backoff_max_ms: 60_000,
             backoff_reset_ms: 60_000,
+            listen: false,
+            dial: true,
         }
     }
 }

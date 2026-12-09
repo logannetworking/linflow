@@ -336,6 +336,9 @@ impl Core {
         if self.backoff.get(host).is_some_and(|b| now < b.not_before) {
             return out;
         }
+        if !self.cfg.session.dial {
+            return out; // waiting for the peer to dial us (experiment, config session.dial)
+        }
         self.sessions.insert(
             host.to_owned(),
             Sess {
@@ -431,6 +434,25 @@ impl Core {
     }
 
     // ------------------------------------------------------------ sessions (ch. 3, 5, 8)
+
+    /// A peer dialed us and sent a valid ClientHello. Accept only peers in our table
+    /// (§8.5 [INFERRED: recommendation]) and keep one session per peer (§8.5 [INFERRED]).
+    pub fn on_incoming(&mut self, host: &str, now: Instant) -> Result<(), &'static str> {
+        if !self.state.peers.contains_key(host) {
+            return Err("host is not in our peer table");
+        }
+        if self.sessions.contains_key(host) {
+            return Err("a session (or dial) with this peer is already in progress");
+        }
+        self.sessions.insert(
+            host.to_owned(),
+            Sess {
+                started: Some(now),
+                ..Default::default()
+            },
+        );
+        Ok(())
+    }
 
     pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) {
         if peer_host_id != host {
@@ -806,6 +828,22 @@ mod tests {
         ));
         // Not again before the period.
         assert!(c.on_tick(now + Duration::from_millis(100), 100).is_empty());
+    }
+
+    #[test]
+    fn sec_8_5_incoming_only_from_known_peer_one_session() {
+        let mut c = core();
+        c.cfg.session.dial = false;
+        let now = Instant::now();
+        assert!(c.on_incoming("hostA", now).is_err(), "unknown host refused");
+        // Added by a flag-1 Ping, but dial = false: no Dial action.
+        let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
+        let a = c.on_discovery(from(5), 59870, &p1, now, 100);
+        assert!(!a.iter().any(|x| matches!(x, Action::Dial { .. })));
+        assert!(c.on_incoming("hostA", now).is_ok());
+        assert!(c.on_incoming("hostA", now).is_err(), "one session per peer");
+        c.on_session_down("hostA", now);
+        assert!(c.on_incoming("hostA", now).is_ok());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! The daemon: wires discovery sockets, sessions, the device thread and the desktop backend to
 //! the pure `Core` (lifecycle) and `Flow` (handoff) state machines.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -211,6 +211,8 @@ struct Daemon {
     other_device: BTreeMap<String, Instant>,
     /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
     capture_until: Option<Instant>,
+    /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
+    incoming: HashSet<String>,
     /// Set by the control interface's Restart(): leave the loop and start again.
     restart_requested: bool,
     /// Where settings changes are written (docs/GUI.md §4), and what was last written there.
@@ -329,6 +331,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
         capture_until: None,
+        incoming: HashSet::new(),
         restart_requested: false,
         cfg_path,
         saved_cfg: cfg.clone(),
@@ -340,6 +343,18 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         d.on_device_ready(f).await?;
     }
 
+    let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Hello>();
+    if d.core.cfg.session.listen {
+        if let Err(e) =
+            session::listen(d.key.clone(), d.core.cfg.session.hello_timeout_ms, hello_tx).await
+        {
+            warn!("not accepting incoming sessions: {e:#}");
+        }
+    }
+    if !d.core.cfg.session.dial {
+        warn!("session.dial = false: not dialing peers, waiting for them to dial us");
+    }
+
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
@@ -349,6 +364,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             Some(ev) = desk_rx.recv() => d.on_desktop(ev).await,
             Some(cmd) = cmd_rx.recv() => d.on_command(cmd).await,
             Some(c) = link_rx.recv() => d.on_link(c),
+            Some(h) = hello_rx.recv() => d.on_incoming(h),
             Some(f) = dev_rx.recv() => {
                 if let Err(e) = d.on_device_ready(f).await {
                     warn!("device bind failed: {e:#}");
@@ -563,7 +579,34 @@ impl Daemon {
             own_channel: u32::from(own),
             cfg: self.core.cfg.session.clone(),
         };
-        tokio::spawn(session::run(params, rx, self.sess_tx.clone()));
+        tokio::spawn(session::run(params, None, rx, self.sess_tx.clone()));
+    }
+
+    /// A peer dialed us (session::listen). Accept it if the core agrees.
+    fn on_incoming(&mut self, h: session::Hello) {
+        let host = h.hello.host_id.clone();
+        let from = h.from;
+        if let Err(why) = self.core.on_incoming(&host, Instant::now()) {
+            info!(peer = %host, %from, "incoming session refused: {why}");
+            return; // dropping the socket closes it (§3.6)
+        }
+        let Some(own) = self.core.own_slot else {
+            self.core.on_session_down(&host, Instant::now());
+            return;
+        };
+        info!(peer = %host, %from, "peer dialed us; answering (§8.5 [OPEN])");
+        self.incoming.insert(host.clone());
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.sessions.insert(host.clone(), tx);
+        let params = SessionParams {
+            host,
+            addr: *from.ip(),
+            key: self.key.clone(),
+            own_host_id: self.core.host_id.clone(),
+            own_channel: u32::from(own),
+            cfg: self.core.cfg.session.clone(),
+        };
+        tokio::spawn(session::run(params, Some(h), rx, self.sess_tx.clone()));
     }
 
     fn send_device_data<M: linflow_proto::message::Message>(&mut self, host: &str, inner: &M) {
@@ -613,8 +656,15 @@ impl Daemon {
             }
             return;
         };
-        let Ok(pkt) = DiscoveryPacket::decode(&payload) else {
-            return;
+        let pkt = match DiscoveryPacket::decode(&payload) {
+            Ok(pkt) => pkt,
+            Err(e) => {
+                let what = linflow_proto::message::Envelope::parse(&payload)
+                    .map(|env| format!("{} v{}", env.type_name, env.version))
+                    .unwrap_or_else(|_| "unparseable".into());
+                info!(from = %dg.from, port = dg.local_port, packet = %what, len = payload.len(), "unexpected discovery packet: {e}");
+                return;
+            }
         };
         let acts = self
             .core
@@ -636,6 +686,7 @@ impl Daemon {
                     self.peer_errors.insert(host.to_owned(), reason);
                 }
                 self.sessions.remove(host);
+                self.incoming.remove(host);
                 self.core.on_session_down(host, Instant::now());
             }
             SessEvent::Packet(p) => self.on_packet(host, p).await,
@@ -723,6 +774,8 @@ impl Daemon {
         let capturing = self.capture_until.is_some_and(|t| Instant::now() < t);
         if capturing && !matches!(p, SessionPacket::Heartbeat(_)) {
             info!(peer = %host, packet = %summarize(&p), "post-push capture (§5.6.4 [OPEN])");
+        } else if self.incoming.contains(host) && !matches!(p, SessionPacket::Heartbeat(_)) {
+            info!(peer = %host, packet = %summarize(&p), "on a session the peer dialed (§8.5 [OPEN])");
         }
         match p {
             SessionPacket::Heartbeat(_) => {}
@@ -745,9 +798,11 @@ impl Daemon {
                     DeviceInner::SetCurrentHost(_) => {
                         debug!(peer = %host, "SetCurrentHost ignored (we switch immediately, §6.5.3)");
                     }
-                    DeviceInner::ClientDeviceConnect(_) => {}
+                    DeviceInner::ClientDeviceConnect(c) => {
+                        info!(peer = %host, slot = c.0.channel, from_host = %c.0.host_id, "unexpected: peer sent ClientDeviceConnect");
+                    }
                     DeviceInner::Unknown { type_name, version } => {
-                        debug!(peer = %host, %type_name, version, "unknown inner packet");
+                        info!(peer = %host, %type_name, version, "unexpected: unknown inner packet");
                     }
                 }
             }
@@ -757,14 +812,14 @@ impl Daemon {
                     debug!(peer = %host, "clipboard update ignored (sharing off, §5.4)")
                 }
                 GlobalInner::Unknown { type_name, .. } => {
-                    debug!(peer = %host, %type_name, "unknown global packet")
+                    info!(peer = %host, %type_name, "unexpected: unknown global packet")
                 }
             },
             SessionPacket::DroppedChunked => {
                 warn!(peer = %host, "multi-chunk packet dropped ([OPEN] §5.3.1)")
             }
             SessionPacket::Unknown { type_name, version } => {
-                debug!(peer = %host, %type_name, version, "unknown session packet")
+                info!(peer = %host, %type_name, version, "unexpected: unknown session packet")
             }
         }
     }

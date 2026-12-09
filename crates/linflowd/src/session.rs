@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! One outbound session (initiator, spec ch. 3, §5.7). A single task owns the `Session`, so
+//! One session, dialed (initiator) or accepted (responder), spec ch. 3, §5.7. A single task owns the `Session`, so
 //! sequence numbers are assigned and sent atomically (§2.3).
 
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -10,14 +10,17 @@ use anyhow::{Context, anyhow, bail};
 use linflow_proto::device_key::DeviceKey;
 use linflow_proto::entropy::OsEntropy;
 use linflow_proto::frame::StreamDecoder;
-use linflow_proto::handshake::{Initiator, InitiatorParams, ServerHello};
+use linflow_proto::handshake::{
+    ClientHello, Initiator, InitiatorParams, PromoteConnection, Responder, ResponderParams,
+    ServerHello,
+};
 use linflow_proto::message::Message;
 use linflow_proto::packets::{ClientDeviceConnect, DeviceConnect, Heartbeat, PORT_SESSION};
 use linflow_proto::session::{
     self as ps, SessionPacket, decode_payload, seal_device_frame, wrap_device_data,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, interval_at, timeout};
 use tracing::{debug, info, warn};
@@ -53,11 +56,16 @@ pub const CLOSED: &str = "closed";
 /// Run a session to completion. Always ends with exactly one `Down` event.
 pub async fn run(
     p: SessionParams,
+    accepted: Option<Hello>,
     cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: mpsc::UnboundedSender<(String, SessEvent)>,
 ) {
     let host = p.host.clone();
-    let reason = match run_inner(p, cmds, &events).await {
+    let res = match accepted {
+        None => run_inner(p, cmds, &events).await,
+        Some(h) => run_accepted(p, h, cmds, &events).await,
+    };
+    let reason = match res {
         Ok(()) => CLOSED.to_owned(),
         Err(e) => format!("{e:#}"),
     };
@@ -93,7 +101,7 @@ fn heartbeat(host_id: &str) -> Vec<u8> {
 
 async fn run_inner(
     p: SessionParams,
-    mut cmds: mpsc::UnboundedReceiver<SessCmd>,
+    cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: &mpsc::UnboundedSender<(String, SessEvent)>,
 ) -> anyhow::Result<()> {
     let mut rng = OsEntropy;
@@ -126,14 +134,143 @@ async fn run_inner(
         .map_err(|e| anyhow!("ServerHello rejected: {e}"))?;
     sock.write_all(&seal_device_frame(&p.key, &promote.to_bytes(), &mut rng))
         .await?;
-    let mut session = est.session;
-    info!(peer = %p.host, responder = %est.peer_host_id, "session established");
-    let _ = events.send((
-        p.host.clone(),
-        SessEvent::Up {
-            peer_host_id: est.peer_host_id,
-        },
-    ));
+    info!(peer = %p.host, responder = %est.peer_host_id, "session established (we dialed)");
+    steady(p, sock, dec, est.session, est.peer_host_id, cmds, events).await
+}
+
+/// A connection accepted on TCP 59869 whose ClientHello decrypted and parsed (§3.2 step 1).
+pub struct Hello {
+    pub from: SocketAddrV4,
+    pub sock: TcpStream,
+    pub dec: StreamDecoder,
+    pub hello: ClientHello,
+}
+
+/// Listen on TCP 59869 (spec §3.1, §8.5: optional for a client; [OPEN] against native peers).
+/// Each accepted connection must send a ClientHello under the device key within the hello
+/// timeout; it is then handed to `hellos`. Everything else is logged and closed.
+pub async fn listen(
+    key: Arc<DeviceKey>,
+    hello_timeout_ms: u64,
+    hellos: mpsc::UnboundedSender<Hello>,
+) -> anyhow::Result<()> {
+    let l = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_SESSION))
+        .await
+        .with_context(|| format!("binding TCP {PORT_SESSION}"))?;
+    info!(
+        port = PORT_SESSION,
+        "listening for incoming sessions (§8.5 [OPEN])"
+    );
+    tokio::spawn(async move {
+        loop {
+            let (sock, from) = match l.accept().await {
+                Ok(x) => x,
+                Err(e) => {
+                    warn!("accept failed: {e}");
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+            };
+            let SocketAddr::V4(from) = from else {
+                continue;
+            };
+            info!(%from, "incoming TCP connection");
+            let key = key.clone();
+            let hellos = hellos.clone();
+            tokio::spawn(async move {
+                match timeout(
+                    Duration::from_millis(hello_timeout_ms),
+                    read_client_hello(sock, from, &key),
+                )
+                .await
+                {
+                    Ok(Ok(h)) => {
+                        let _ = hellos.send(h);
+                    }
+                    Ok(Err(e)) => info!(%from, "incoming connection dropped: {e:#}"),
+                    Err(_) => {
+                        info!(%from, "incoming connection dropped: no ClientHello within timeout (§3.6)")
+                    }
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
+async fn read_client_hello(
+    mut sock: TcpStream,
+    from: SocketAddrV4,
+    key: &DeviceKey,
+) -> anyhow::Result<Hello> {
+    sock.set_nodelay(true)?;
+    let mut dec = StreamDecoder::new();
+    let frame = read_frame(&mut sock, &mut dec).await?;
+    let payload =
+        ps::open_device_frame(key, &frame).context("first frame (not our device key?)")?;
+    let hello = ClientHello::from_bytes(&payload).map_err(|e| {
+        let what = linflow_proto::message::Envelope::parse(&payload)
+            .map(|env| format!("{} v{}", env.type_name, env.version))
+            .unwrap_or_else(|_| "unparseable".into());
+        anyhow!(
+            "expected ClientHello, got {what} ({} bytes): {e}",
+            payload.len()
+        )
+    })?;
+    Ok(Hello {
+        from,
+        sock,
+        dec,
+        hello,
+    })
+}
+
+/// Responder side of §3.2: ServerHello, then wait for Promote, then the steady loop.
+async fn run_accepted(
+    p: SessionParams,
+    h: Hello,
+    cmds: mpsc::UnboundedReceiver<SessCmd>,
+    events: &mpsc::UnboundedSender<(String, SessEvent)>,
+) -> anyhow::Result<()> {
+    let mut rng = OsEntropy;
+    let Hello {
+        mut sock,
+        mut dec,
+        hello,
+        from,
+    } = h;
+    let (resp, sh) =
+        Responder::on_client_hello(&p.own_host_id, &hello, ResponderParams::random(&mut rng))
+            .map_err(|e| anyhow!("ClientHello rejected: {e}"))?;
+    sock.write_all(&seal_device_frame(&p.key, &sh.to_bytes(), &mut rng))
+        .await?;
+    let frame = timeout(
+        Duration::from_millis(p.cfg.hello_timeout_ms),
+        read_frame(&mut sock, &mut dec),
+    )
+    .await
+    .context("no Promote within timeout")??;
+    let payload = ps::open_device_frame(&p.key, &frame).context("Promote frame")?;
+    let promote = PromoteConnection::from_bytes(&payload).context("Promote parse")?;
+    let est = resp
+        .on_promote(&promote)
+        .map_err(|e| anyhow!("Promote rejected: {e}"))?;
+    info!(peer = %p.host, %from, "session established (peer dialed us)");
+    steady(p, sock, dec, est.session, est.peer_host_id, cmds, events).await
+}
+
+/// Steps 4+ of §3.2, the same for both roles.
+async fn steady(
+    p: SessionParams,
+    sock: TcpStream,
+    mut dec: StreamDecoder,
+    mut session: ps::Session,
+    peer_host_id: String,
+    mut cmds: mpsc::UnboundedReceiver<SessCmd>,
+    events: &mpsc::UnboundedSender<(String, SessEvent)>,
+) -> anyhow::Result<()> {
+    let mut rng = OsEntropy;
+    let _ = events.send((p.host.clone(), SessEvent::Up { peer_host_id }));
 
     // 4+: heartbeat immediately and every interval, from an independent timer (§5.2).
     let hb = Duration::from_millis(p.cfg.heartbeat_ms);

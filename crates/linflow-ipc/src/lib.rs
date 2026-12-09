@@ -321,6 +321,8 @@ pub mod settings {
     pub const DEVICE_INDEX: &str = "device.device_index";
     pub const INTERFACE: &str = "network.interface";
     pub const UNICAST_TARGETS: &str = "network.unicast_targets";
+    pub const SESSION_LISTEN: &str = "session.listen";
+    pub const SESSION_DIAL: &str = "session.dial";
 
     /// A setting's value. "Automatic" is `-1` for numbers and `""` for strings.
     #[derive(Debug, Clone, PartialEq, Eq)]

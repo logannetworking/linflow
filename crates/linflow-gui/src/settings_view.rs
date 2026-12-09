@@ -23,6 +23,8 @@ pub struct SettingsView {
     pub hidraw: String,
     pub interface: String,
     pub unicast_targets: String,
+    pub listen: bool,
+    pub dial: bool,
 }
 
 impl SettingsView {
@@ -53,6 +55,8 @@ impl SettingsView {
             hidraw: s(k::HIDRAW),
             interface: s(k::INTERFACE),
             unicast_targets: s(k::UNICAST_TARGETS),
+            listen: b(k::SESSION_LISTEN),
+            dial: b(k::SESSION_DIAL),
         }
     }
 }
@@ -72,6 +76,8 @@ pub const GUI_KEYS: &[&str] = &[
     k::DEVICE_INDEX,
     k::INTERFACE,
     k::UNICAST_TARGETS,
+    k::SESSION_LISTEN,
+    k::SESSION_DIAL,
 ];
 
 /// A text field's value: the address list splits on commas and spaces; others are trimmed.
@@ -98,6 +104,8 @@ pub fn label(key: &str) -> &str {
         k::DEVICE_INDEX => "receiver slot",
         k::INTERFACE => "network interface",
         k::UNICAST_TARGETS => "discovery addresses",
+        k::SESSION_LISTEN => "accept incoming connections",
+        k::SESSION_DIAL => "connect to other computers",
         other => other,
     }
 }
