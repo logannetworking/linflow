@@ -252,6 +252,16 @@ impl<T: Transport> Device<T> {
 
     /// Read our slot's friendly name (spec §7.6.2).
     pub fn host_name(&mut self, host_index: u8) -> Result<(String, u8), HidppError> {
+        let (mut name, max) = self.host_name_raw(host_index)?;
+        // Tolerant read: a NUL-padded name (see `set_host_name`) ends at its first NUL.
+        if let Some(end) = name.iter().position(|b| *b == 0) {
+            name.truncate(end);
+        }
+        Ok((String::from_utf8_lossy(&name).into_owned(), max))
+    }
+
+    /// The slot's name bytes exactly as stored (`name_len` of them), and `name_max_len`.
+    fn host_name_raw(&mut self, host_index: u8) -> Result<(Vec<u8>, u8), HidppError> {
         let info = self.call(&Call::HostsGetHostInfo { host_index })?;
         let len = usize::from(*info.get(4).ok_or(HidppError::ShortReply)?);
         let max = *info.get(5).ok_or(HidppError::ShortReply)?;
@@ -263,7 +273,7 @@ impl<T: Transport> Device<T> {
             let take = (len - name.len()).min(14);
             name.extend_from_slice(&chunk[..take]);
         }
-        Ok((String::from_utf8_lossy(&name).into_owned(), max))
+        Ok((name, max))
     }
 
     /// Name and OS record of every Easy-Switch slot (0x1815 fn 0, 1, 3, 7; spec §7.6.2,
@@ -291,25 +301,68 @@ impl<T: Transport> Device<T> {
         Ok(out)
     }
 
-    /// Write our own slot's name, idempotently and only if not shorter than the stored one
-    /// (shortening semantics are [OPEN], §7.6.2).
-    pub fn set_host_name(&mut self, name: &str) -> Result<bool, HidppError> {
+    /// Write this host's name to its own slot (0x1815 fn 4, spec §7.6.2 [CONFIRMED]), only if
+    /// the device allows it (fn 0 caps bit 1) and the name differs. Idempotent.
+    ///
+    /// A name shorter than the stored one is §7.6.2 [OPEN]: with [`ShorterName::Skip`] (the
+    /// spec's recommendation) it is not written. With [`ShorterName::Write`] the new bytes are
+    /// written and the raw stored name read back. (A long report always carries 14 chunk
+    /// bytes, so a short final chunk already ends in NULs on the wire.) If the raw read-back is
+    /// not exactly the new name, the rest of the old length is overwritten with NULs and read
+    /// again. The outcome carries the raw read-backs for the maintainer's log.
+    pub fn set_host_name(
+        &mut self,
+        name: &str,
+        shorter: ShorterName,
+    ) -> Result<NameWrite, HidppError> {
         let feat = self.call(&Call::HostsGetFeatureInfos)?;
         let caps = *feat.first().ok_or(HidppError::ShortReply)?;
         let current = *feat.get(3).ok_or(HidppError::ShortReply)?;
         if caps & 0x02 == 0 {
-            return Ok(false);
+            return Ok(NameWrite::NotWritable);
         }
         let (old, max) = self.host_name(current)?;
         let mut new = name.as_bytes().to_vec();
         new.truncate(usize::from(max));
-        if new == old.as_bytes() || new.len() < old.len() {
-            return Ok(false);
+        if new == old.as_bytes() {
+            return Ok(NameWrite::Unchanged);
         }
-        for (i, chunk) in new.chunks(14).enumerate() {
+        let is_shorter = new.len() < old.len();
+        if is_shorter && shorter == ShorterName::Skip {
+            return Ok(NameWrite::SkippedShorter);
+        }
+        self.write_name_chunks(current, &new)?;
+        if !is_shorter {
+            return Ok(NameWrite::Written);
+        }
+        let (plain, _) = self.host_name_raw(current)?;
+        if plain == new {
+            return Ok(NameWrite::Written);
+        }
+        let mut padded = new.clone();
+        padded.resize(old.len(), 0);
+        self.write_name_chunks(current, &padded)?;
+        let (after, _) = self.host_name_raw(current)?;
+        let ends_at_nul = after.get(new.len()).is_none_or(|b| *b == 0);
+        let escape = |b: &[u8]| b.escape_ascii().to_string();
+        if after.starts_with(&new) && ends_at_nul {
+            Ok(NameWrite::WrittenPadded {
+                plain_read_back: escape(&plain),
+                padded_read_back: escape(&after),
+            })
+        } else {
+            Ok(NameWrite::NotApplied {
+                plain_read_back: escape(&plain),
+                padded_read_back: escape(&after),
+            })
+        }
+    }
+
+    fn write_name_chunks(&mut self, host_index: u8, bytes: &[u8]) -> Result<(), HidppError> {
+        for (i, chunk) in bytes.chunks(14).enumerate() {
             let offset = u8::try_from(i * 14).map_err(|_| HidppError::ShortReply)?;
             let reply = self.call(&Call::HostsSetFriendlyName {
-                host_index: current,
+                host_index,
                 offset,
                 chunk: chunk.to_vec(),
             })?;
@@ -317,7 +370,7 @@ impl<T: Transport> Device<T> {
                 return Err(HidppError::ShortReply);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// Write this host's OS record to its own slot (0x1815 fn 7 then fn 8, spec §7.6.3
@@ -336,6 +389,40 @@ impl<T: Transport> Device<T> {
         self.call(&Call::HostsSetOsVersion { record })?;
         Ok(true)
     }
+}
+
+/// What to do with a host name shorter than the stored one (spec §7.6.2 [OPEN]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShorterName {
+    /// Leave the stored name (the spec's recommendation until tested).
+    #[default]
+    Skip,
+    /// Write it, verify by reading back, fall back to NUL padding.
+    Write,
+}
+
+/// Outcome of [`Device::set_host_name`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameWrite {
+    /// The device does not allow renaming (fn 0 caps bit 1 clear).
+    NotWritable,
+    /// Already set.
+    Unchanged,
+    /// Shorter than the stored name and [`ShorterName::Skip`].
+    SkippedShorter,
+    /// Written and (for a shorter name) read back exactly, length included.
+    Written,
+    /// A shorter write did not read back exactly (`plain_read_back`, raw, escaped); after
+    /// NUL-padding to the old length the name reads correctly up to its first NUL.
+    WrittenPadded {
+        plain_read_back: String,
+        padded_read_back: String,
+    },
+    /// Neither form read back as the new name.
+    NotApplied {
+        plain_read_back: String,
+        padded_read_back: String,
+    },
 }
 
 /// OS descriptor for a slot (spec §7.6.3).

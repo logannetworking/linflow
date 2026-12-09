@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
-use linflow_hidpp::HostOs;
+use linflow_hidpp::{HostOs, NameWrite};
 use linflow_ipc::Status;
 use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
@@ -33,6 +33,84 @@ use crate::net::{Datagram, Discovery};
 use crate::session::{self, SessCmd, SessEvent, SessionParams};
 use crate::state::State;
 use crate::status;
+
+/// Report a slot-name write (§7.6.2). Shorter-name outcomes answer an [OPEN] question, so they
+/// are logged at `warn` with what the device read back (names are not secret).
+fn log_name_write(outcome: &NameWrite) {
+    match outcome {
+        NameWrite::Written => info!("wrote this host's name to its device slot (0x1815)"),
+        NameWrite::WrittenPadded {
+            plain_read_back,
+            padded_read_back,
+        } => warn!(
+            %plain_read_back,
+            %padded_read_back,
+            "slot name: shorter name stored NUL-terminated within the old length (§7.6.2 [OPEN])"
+        ),
+        NameWrite::NotApplied {
+            plain_read_back,
+            padded_read_back,
+        } => warn!(
+            %plain_read_back,
+            %padded_read_back,
+            "slot name: shorter name did not read back, plain or NUL-padded (§7.6.2 [OPEN])"
+        ),
+        NameWrite::SkippedShorter => info!(
+            "slot name not written: shorter than the stored one (§7.6.2 [OPEN]; set \
+             policy.shorter_slot_name = \"write\" to try)"
+        ),
+        NameWrite::Unchanged | NameWrite::NotWritable => {}
+    }
+}
+
+/// How long to log peers' packets after we push a non-owner edit.
+const CAPTURE_WINDOW: Duration = Duration::from_secs(10);
+
+/// One-line description of a session packet for the post-push capture. Clipboard contents are
+/// never included.
+fn summarize(p: &SessionPacket) -> String {
+    match p {
+        SessionPacket::Heartbeat(_) => "Heartbeat".to_owned(),
+        SessionPacket::Device { inner, .. } => match inner {
+            DeviceInner::Settings(a) => {
+                let hosts: Vec<String> = a
+                    .slots
+                    .iter()
+                    .map(|s| format!("{}@{}", s.host_id, s.channel))
+                    .collect();
+                format!(
+                    "Settings counter={} layout={} slots=[{}] copy_paste={} drag_drop={} \
+                     keyboard_link={} ctrl={}",
+                    a.counter,
+                    a.layout,
+                    hosts.join(", "),
+                    a.copy_paste,
+                    a.drag_drop,
+                    a.keyboard_link,
+                    a.ctrl_key
+                )
+            }
+            DeviceInner::ServerDeviceConnect(_) => "ServerDeviceConnect".to_owned(),
+            DeviceInner::ClientDeviceConnect(_) => "ClientDeviceConnect".to_owned(),
+            DeviceInner::InitiateFlow(f) => format!("InitiateFlow edge={}", f.edge),
+            DeviceInner::SetCurrentHost(s) => format!("SetCurrentHost host={}", s.host),
+            DeviceInner::Unknown { type_name, version } => {
+                format!("unknown device packet {type_name} v{version}")
+            }
+        },
+        SessionPacket::Global { inner, .. } => match inner {
+            GlobalInner::SetOwner(_) => "SetOwner".to_owned(),
+            GlobalInner::ClipboardUpdate(_) => "ClipboardUpdate (content not logged)".to_owned(),
+            GlobalInner::Unknown { type_name, version } => {
+                format!("unknown global packet {type_name} v{version}")
+            }
+        },
+        SessionPacket::DroppedChunked => "multi-chunk packet (dropped)".to_owned(),
+        SessionPacket::Unknown { type_name, version } => {
+            format!("unknown packet {type_name} v{version}")
+        }
+    }
+}
 
 /// How long a peer stays flagged for using another device after its last such frame.
 const OTHER_DEVICE_HOLD: Duration = Duration::from_secs(60);
@@ -129,6 +207,8 @@ struct Daemon {
     peer_errors: BTreeMap<String, String>,
     /// Known peers last seen sending frames under another device's key id (§7.3).
     other_device: BTreeMap<String, Instant>,
+    /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
+    capture_until: Option<Instant>,
 }
 
 pub async fn run(cfg: Config) -> anyhow::Result<()> {
@@ -141,7 +221,8 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     // Control interface first, so clients can see "starting" while we wait for the device.
     // Optional: the daemon works headless if there is no session bus.
     let (status_tx, status_rx) = watch::channel(Status::starting(&host_id));
-    let _bus = match dbus::serve(status_rx).await {
+    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<dbus::Command>();
+    let _bus = match dbus::serve(status_rx, cmd_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
             warn!("control interface unavailable (no GUI/status over D-Bus): {e:#}");
@@ -235,6 +316,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         status_tx,
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
+        capture_until: None,
     };
     d.publish();
     if let Some(f) = ready {
@@ -248,6 +330,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
             Some(dg) = udp_rx.recv() => d.on_datagram(dg).await,
             Some((host, ev)) = sess_rx.recv() => d.on_session_event(&host, ev).await,
             Some(ev) = desk_rx.recv() => d.on_desktop(ev).await,
+            Some(cmd) = cmd_rx.recv() => d.on_command(cmd).await,
             Some(f) = dev_rx.recv() => {
                 if let Err(e) = d.on_device_ready(f).await {
                     warn!("device bind failed: {e:#}");
@@ -472,7 +555,41 @@ impl Daemon {
         }
     }
 
+    /// A request from the control interface.
+    async fn on_command(&mut self, cmd: dbus::Command) {
+        match cmd {
+            dbus::Command::SetArrangement {
+                layout,
+                order,
+                reply,
+            } => {
+                let res = self
+                    .core
+                    .rearrange(layout, &order)
+                    .map(|acts| (acts, order));
+                let answer = match res {
+                    Ok((acts, order)) => {
+                        info!(
+                            ?layout,
+                            ?order,
+                            "rearranging on request; capturing replies for 10 s"
+                        );
+                        self.capture_until = Some(Instant::now() + CAPTURE_WINDOW);
+                        self.exec(acts).await;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
+        }
+    }
+
     async fn on_packet(&mut self, host: &str, p: SessionPacket) {
+        let capturing = self.capture_until.is_some_and(|t| Instant::now() < t);
+        if capturing && !matches!(p, SessionPacket::Heartbeat(_)) {
+            info!(peer = %host, packet = %summarize(&p), "post-push capture (§5.6.4 [OPEN])");
+        }
         match p {
             SessionPacket::Heartbeat(_) => {}
             SessionPacket::Device { device, inner, .. } => {
@@ -665,6 +782,9 @@ impl Daemon {
     /// Runs after our own slot was labelled, so our entry shows what we wrote.
     async fn read_slot_labels(&mut self) {
         match self.dm.slot_labels().await {
+            // A device that is not answering on this channel can report no slots; keep the
+            // cached labels rather than blank the table (local policy).
+            Ok(labels) if labels.is_empty() => debug!("device reported no slots; labels kept"),
             Ok(labels) => {
                 let new: Vec<linflow_ipc::DeviceSlot> = labels
                     .into_iter()
@@ -730,12 +850,11 @@ impl Daemon {
         let policy = &self.core.cfg.policy;
         if !self.named_slot && policy.write_slot_name {
             if let Some(name) = short_hostname() {
-                match self.dm.set_slot_name(name).await {
-                    Ok(written) => {
+                let shorter = policy.shorter_slot_name.into();
+                match self.dm.set_slot_name(name, shorter).await {
+                    Ok(outcome) => {
                         self.named_slot = true;
-                        if written {
-                            info!("wrote this host's name to its device slot (0x1815)");
-                        }
+                        log_name_write(&outcome);
                     }
                     Err(e) => debug!("slot naming skipped: {e:#}"),
                 }

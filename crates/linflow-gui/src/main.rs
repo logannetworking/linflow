@@ -15,7 +15,7 @@ mod view;
 use std::rc::Rc;
 
 use ksni::TrayMethods;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -54,6 +54,8 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_summary(v.summary.as_str().into());
     w.set_hint(v.hint.as_str().into());
     w.set_vertical(v.vertical);
+    w.set_can_rearrange(v.can_rearrange);
+    w.set_ctrl_required(v.ctrl_required);
     w.set_flags(v.flags.as_str().into());
     w.set_boxes(model(
         v.boxes
@@ -201,6 +203,31 @@ fn main() -> anyhow::Result<()> {
         .await;
         if let Err(e) = res {
             warn!("daemon status unavailable: {e:#}");
+        }
+    });
+
+    window.on_box_dropped({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |index, dx, dy| {
+            let Some(w) = weak.upgrade() else { return };
+            let names: Vec<String> = w.get_boxes().iter().map(|b| b.name.to_string()).collect();
+            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            let Some((vertical, order)) = view::rearranged(&names, w.get_vertical(), index, dx, dy)
+            else {
+                return;
+            };
+            w.set_action_error("".into());
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let msg = client::set_arrangement(vertical, order)
+                    .await
+                    .err()
+                    .unwrap_or_default();
+                let _ = weak.upgrade_in_event_loop(move |w| w.set_action_error(msg.into()));
+            });
         }
     });
 

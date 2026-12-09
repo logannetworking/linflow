@@ -21,6 +21,7 @@ pub enum Glance {
 /// One computer box in the arrangement area, in arrangement order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ComputerBox {
+    /// The host id (also the order key for rearranging).
     pub name: String,
     /// "macOS 15.2", or "" if unknown.
     pub system: String,
@@ -62,6 +63,10 @@ pub struct View {
     /// Second line: how to cross, or what to do next.
     pub hint: String,
     pub vertical: bool,
+    /// Boxes may be dragged: two or more, in a layout with known geometry (§5.6.2).
+    pub can_rearrange: bool,
+    /// Crossing needs Ctrl held (shown on the links between boxes).
+    pub ctrl_required: bool,
     pub boxes: Vec<ComputerBox>,
     pub rows: Vec<SlotRow>,
     /// "Keyboard follows the mouse · Clipboard sharing off · …"
@@ -162,6 +167,8 @@ impl View {
                 summary: "linflow is not running".to_owned(),
                 hint: "Start it with: systemctl --user start linflowd".to_owned(),
                 vertical: false,
+                can_rearrange: false,
+                ctrl_required: false,
                 boxes: vec![],
                 rows: vec![],
                 flags: String::new(),
@@ -230,7 +237,7 @@ impl View {
             Glance::DaemonDown => String::new(),
         };
 
-        let boxes = named(s)
+        let boxes: Vec<ComputerBox> = named(s)
             .into_iter()
             .map(|x| {
                 let is_us = x.host_id == s.host_id;
@@ -364,6 +371,9 @@ impl View {
             summary,
             hint,
             vertical: s.arrangement.layout == "vertical",
+            can_rearrange: boxes.len() >= 2
+                && matches!(s.arrangement.layout.as_str(), "horizontal" | "vertical"),
+            ctrl_required: s.arrangement.ctrl_required,
             boxes,
             rows,
             flags: flags_line(s),
@@ -394,6 +404,57 @@ impl View {
             (Glance::Here | Glance::Idle, false) => "",
         }
     }
+}
+
+/// Box geometry at 100 % zoom; must match `ui/main.slint` (`Computer` size, `ArrangementArea`
+/// gap).
+pub const BOX_W: f32 = 220.0;
+pub const BOX_H: f32 = 118.0;
+pub const BOX_GAP: f32 = 56.0;
+
+/// Where boxes end up after the box at `index` is dropped `(dx, dy)` (100 %-zoom px) from its
+/// place: the axis along which the boxes are spread more (relative to box size) becomes the
+/// layout, and their order along it the host order. `None` if nothing changes.
+pub fn rearranged(
+    names: &[String],
+    vertical: bool,
+    index: usize,
+    dx: f32,
+    dy: f32,
+) -> Option<(bool, Vec<String>)> {
+    if index >= names.len() || names.len() < 2 {
+        return None;
+    }
+    let centers: Vec<(f32, f32)> = (0..names.len())
+        .map(|j| {
+            let step = j as f32;
+            let (x, y) = if vertical {
+                (0.0, step * (BOX_H + BOX_GAP))
+            } else {
+                (step * (BOX_W + BOX_GAP), 0.0)
+            };
+            if j == index { (x + dx, y + dy) } else { (x, y) }
+        })
+        .collect();
+    let spread = |f: fn(&(f32, f32)) -> f32| {
+        let (lo, hi) = centers
+            .iter()
+            .map(f)
+            .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        hi - lo
+    };
+    let to_vertical = spread(|c| c.1) / BOX_H > spread(|c| c.0) / BOX_W;
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    let key = |j: &usize| {
+        let c = centers.get(*j).copied().unwrap_or_default();
+        if to_vertical { c.1 } else { c.0 }
+    };
+    order.sort_by(|a, b| key(a).total_cmp(&key(b)));
+    let out: Vec<String> = order
+        .iter()
+        .filter_map(|j| names.get(*j).cloned())
+        .collect();
+    (to_vertical != vertical || out != names).then_some((to_vertical, out))
 }
 
 #[cfg(test)]
@@ -468,6 +529,41 @@ mod tests {
     }
 
     #[test]
+    fn dropping_boxes() {
+        let n: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let pitch = BOX_W + BOX_GAP;
+        // Small nudge: nothing changes.
+        assert_eq!(rearranged(&n, false, 0, 30.0, 20.0), None);
+        // Past the last box: moves to the end.
+        assert_eq!(
+            rearranged(&n, false, 0, 2.2 * pitch, 0.0).unwrap(),
+            (false, ["b", "c", "a"].map(String::from).to_vec())
+        );
+        assert_eq!(
+            rearranged(&n, false, 2, -2.2 * pitch, 0.0).unwrap(),
+            (false, ["c", "a", "b"].map(String::from).to_vec())
+        );
+        // Two boxes: drop "b" right below "a" → vertical, a on top.
+        let two: Vec<String> = ["a", "b"].map(String::from).to_vec();
+        assert_eq!(
+            rearranged(&two, false, 1, -pitch, BOX_H + BOX_GAP).unwrap(),
+            (true, two.clone())
+        );
+        // ...or above it → vertical, b on top.
+        assert_eq!(
+            rearranged(&two, false, 1, -pitch, -(BOX_H + BOX_GAP)).unwrap(),
+            (true, ["b", "a"].map(String::from).to_vec())
+        );
+        // Vertical back to side by side, b to the left.
+        let step = BOX_H + BOX_GAP;
+        assert_eq!(
+            rearranged(&two, true, 1, -pitch, -step).unwrap(),
+            (false, ["b", "a"].map(String::from).to_vec())
+        );
+        assert_eq!(rearranged(&n, false, 3, 0.0, 0.0), None);
+    }
+
+    #[test]
     fn daemon_down() {
         let v = View::from_status(None);
         assert_eq!(v.glance, Glance::DaemonDown);
@@ -485,6 +581,7 @@ mod tests {
         assert_eq!(v.boxes[0].system, "macOS 15.2");
         assert_eq!(v.boxes[0].slot, "Slot 2");
         assert!(!v.vertical);
+        assert!(v.can_rearrange);
     }
 
     #[test]
@@ -541,8 +638,10 @@ mod tests {
         let v = View::from_status(Some(&s));
         assert!(v.vertical);
         assert_eq!(v.rows[1].side, "Above");
+        assert!(v.can_rearrange);
         s.arrangement.layout = "left-top".to_owned();
         let v = View::from_status(Some(&s));
+        assert!(!v.can_rearrange);
         assert_eq!(v.rows[1].side, "—");
         assert_eq!(v.hint, "");
     }

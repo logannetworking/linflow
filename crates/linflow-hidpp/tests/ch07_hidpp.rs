@@ -6,7 +6,7 @@ use linflow_hidpp::call::{
     Call, FEATURE_CHANGE_HOST, FEATURE_CRYPTO_IDENTIFIER, FEATURE_FIRMWARE_INFO,
     FEATURE_HOSTS_INFO, FEATURE_ROOT, build_request, check_allowed,
 };
-use linflow_hidpp::device::{Device, FirmwareInfo, HidppError};
+use linflow_hidpp::device::{Device, FirmwareInfo, HidppError, NameWrite, ShorterName};
 use linflow_hidpp::transport::MockTransport;
 use linflow_testvectors as tv;
 
@@ -417,4 +417,104 @@ fn sec_7_6_3_os_record_rejects_other_slot_or_short() {
     assert!(linflow_hidpp::HostOs::from_record(&r[..6], 1).is_none());
     let os = linflow_hidpp::HostOs::from_record(&r, 1).unwrap();
     assert_eq!((os.os_type, os.major, os.minor, os.patch), (6, 15, 2, 0));
+}
+
+// A stateful fake slot for the shorter-name tests (§7.6.2 [OPEN]). Every fn 4 request carries
+// 14 chunk bytes (report padding included) and the fake stores all of them. `KEEP_LEN` models a
+// device that never shrinks `name_len`; otherwise `name_len` ends at the written chunk.
+thread_local! {
+    static STORED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    static KEEP_LEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn sim_name(req: &[u8]) -> Vec<Vec<u8>> {
+    let mut reply = vec![0u8; 20];
+    reply[..4].copy_from_slice(&req[..4]);
+    reply[0] = 0x11;
+    let off = usize::from(req[5]);
+    match (req[2], req[3] >> 4) {
+        (0, 0) if u16::from_be_bytes([req[4], req[5]]) == 0x1815 => reply[4] = 0x0b,
+        (0x0b, 0) => reply[4..8].copy_from_slice(&[0x03, 0x08, 3, 0]),
+        (0x0b, 1) => {
+            let len = STORED.with(|s| s.borrow().len()) as u8;
+            reply[4..10].copy_from_slice(&[0, 1, 0, 0, len, 24]);
+        }
+        (0x0b, 3) => STORED.with(|s| {
+            let s = s.borrow();
+            let chunk = s.get(off..).unwrap_or(&[]);
+            let k = chunk.len().min(14);
+            reply[6..6 + k].copy_from_slice(&chunk[..k]);
+        }),
+        (0x0b, 4) => STORED.with(|s| {
+            let mut s = s.borrow_mut();
+            let old_len = s.len();
+            let mut bytes = s.clone();
+            bytes.resize(bytes.len().max(off + 14), 0);
+            bytes[off..off + 14].copy_from_slice(&req[6..20]);
+            let len = if KEEP_LEN.with(|k| k.get()) {
+                old_len.max(off + 14).min(24)
+            } else {
+                // Ends where the written bytes end (first NUL in this chunk, else the chunk).
+                off + req[6..20].iter().position(|b| *b == 0).unwrap_or(14)
+            };
+            bytes.truncate(len);
+            *s = bytes;
+        }),
+        _ => return vec![],
+    }
+    vec![reply]
+}
+
+fn name_device(stored: &str, keep_len: bool) -> Device<MockTransport> {
+    STORED.with(|s| *s.borrow_mut() = stored.as_bytes().to_vec());
+    KEEP_LEN.with(|k| k.set(keep_len));
+    Device::new(
+        MockTransport {
+            responder: Some(sim_name),
+            ..Default::default()
+        },
+        1,
+    )
+}
+
+#[test]
+fn sec_7_6_2_shorter_name_skipped_by_default() {
+    let mut d = name_device("synthetic-long-name", false);
+    assert_eq!(
+        d.set_host_name("hostA", ShorterName::Skip).unwrap(),
+        NameWrite::SkippedShorter
+    );
+    assert!(d.mock_written().iter().all(|w| w[3] >> 4 != 4));
+    assert_eq!(
+        d.set_host_name("synthetic-long-name", ShorterName::Write)
+            .unwrap(),
+        NameWrite::Unchanged
+    );
+}
+
+#[test]
+fn sec_7_6_2_shorter_name_plain_write_verified() {
+    let mut d = name_device("synthetic-long-name", false);
+    assert_eq!(
+        d.set_host_name("hostA", ShorterName::Write).unwrap(),
+        NameWrite::Written
+    );
+    assert_eq!(d.host_name(0).unwrap().0, "hostA");
+}
+
+#[test]
+fn sec_7_6_2_shorter_name_nul_padded_when_length_kept() {
+    let mut d = name_device("synthetic-long-name", true);
+    let out = d.set_host_name("hostA", ShorterName::Write).unwrap();
+    let NameWrite::WrittenPadded {
+        plain_read_back,
+        padded_read_back,
+    } = out
+    else {
+        panic!("{out:?}");
+    };
+    // The plain write's report padding NULs out bytes 5..14; the old tail ("-name") survives after that; padding fills to 24 here.
+    assert_eq!(plain_read_back, format!("hostA{}-name", "\\x00".repeat(9)));
+    assert_eq!(padded_read_back, format!("hostA{}", "\\x00".repeat(19)));
+    assert_eq!(d.host_name(0).unwrap().0, "hostA");
 }

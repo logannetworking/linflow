@@ -62,7 +62,7 @@ The exact types and problem codes are defined in `crates/linflow-ipc`.
 |---|---|
 | `GetSettings() → a{sv}` | GUI-editable keys, dotted (`policy.keyboard_follow`) |
 | `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns keys that need a restart. Invalid input = D-Bus error, nothing written |
-| `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. New daemon feature |
+| `SetArrangement(s layout, as order)` ("horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards), `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. New daemon feature |
 
 **Signals:** only the standard `PropertiesChanged`. The GUI derives tray notifications from
 changes in `Problems` and `Peers` (e.g. a new `removed` problem). This keeps one source of truth.

@@ -274,6 +274,12 @@ pub trait Linflow {
     fn problems(&self) -> zbus::Result<Vec<Problem>>;
     #[zbus(property)]
     fn device_slots(&self) -> zbus::Result<Vec<DeviceSlot>>;
+
+    /// Rearrange: `layout` is "horizontal" or "vertical"; `order` lists the arrangement's
+    /// computers by host id, left→right (or top→bottom), each exactly once. Pushed to connected
+    /// peers as a non-owner edit (spec §5.6.4 [OPEN]). Fails with `InvalidArgs` and a readable
+    /// message if it cannot be applied.
+    fn set_arrangement(&self, layout: &str, order: &[&str]) -> zbus::Result<()>;
 }
 
 #[cfg(test)]

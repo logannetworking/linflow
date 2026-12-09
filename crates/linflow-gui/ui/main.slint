@@ -91,6 +91,11 @@ component Dot inherits Rectangle {
 
 component Computer inherits Rectangle {
     in property <ComputerBox> data;
+    in property <bool> draggable;
+    // Pointer movement since the last event. The touch area moves with the box, so the
+    // offset from the press point is the step, not the total.
+    callback dragged(length, length);
+    callback dropped();
     width: (220px * Theme.zoom);
     height: (118px * Theme.zoom);
     border-radius: (8px * Theme.zoom);
@@ -99,6 +104,22 @@ component Computer inherits Rectangle {
     background: data.has-mouse ? Theme.accent-soft : Theme.panel;
     drop-shadow-blur: data.has-mouse ? (10px * Theme.zoom) : (0px * Theme.zoom);
     drop-shadow-color: Theme.accent.transparentize(0.6);
+    accessible-role: button;
+    accessible-label: data.name;
+    drag := TouchArea {
+        enabled: root.draggable;
+        mouse-cursor: root.draggable ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+        moved => {
+            if (self.pressed) {
+                root.dragged(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                root.dropped();
+            }
+        }
+    }
     VerticalLayout {
         padding: (12px * Theme.zoom);
         spacing: (3px * Theme.zoom);
@@ -204,6 +225,76 @@ component SlotTable inherits Rectangle {
     }
 }
 
+// Boxes placed by layout (§5.6.2: index 0 = left/top), joined by links that show whether
+// crossing needs Ctrl. A box can be dragged anywhere; where it lands decides layout and order
+// (src/view.rs `rearranged`; BOX_GAP there must match `gap` here).
+component ArrangementArea inherits Rectangle {
+    in property <[ComputerBox]> boxes;
+    in property <bool> vertical;
+    in property <bool> can-rearrange;
+    in property <bool> ctrl-required;
+    callback dropped(int, float, float);
+    property <length> bw: (220px * Theme.zoom);
+    property <length> bh: (118px * Theme.zoom);
+    property <length> gap: (56px * Theme.zoom);
+    property <int> n: boxes.length;
+    property <length> total-w: vertical ? bw : n * bw + (n - 1) * gap;
+    property <length> total-h: vertical ? n * bh + (n - 1) * gap : bh;
+    property <length> ox: (self.width - total-w) / 2;
+    property <length> oy: (self.height - total-h) / 2 + (8px * Theme.zoom);
+    property <int> drag-index: -1;
+    property <length> dx;
+    property <length> dy;
+
+    // Links between neighbours.
+    for b[i] in root.boxes: Rectangle {
+        visible: i > 0;
+        x: root.vertical ? root.ox + root.bw / 2 - self.width / 2 : root.ox + i * (root.bw + root.gap) - root.gap;
+        y: root.vertical ? root.oy + i * (root.bh + root.gap) - root.gap : root.oy + root.bh / 2 - self.height / 2;
+        width: root.vertical ? (2px * Theme.zoom) : root.gap;
+        height: root.vertical ? root.gap : (2px * Theme.zoom);
+        background: Theme.border;
+        if root.ctrl-required: Rectangle {
+            width: ctrl-text.preferred-width + (10px * Theme.zoom);
+            height: (18px * Theme.zoom);
+            border-radius: (4px * Theme.zoom);
+            border-width: (1px * Theme.zoom);
+            border-color: Theme.border;
+            background: Theme.panel;
+            ctrl-text := Text {
+                text: "Ctrl";
+                font-size: (11px * Theme.zoom);
+                color: Theme.muted;
+            }
+        }
+    }
+
+    for b[i] in root.boxes: Computer {
+        data: b;
+        draggable: root.can-rearrange;
+        x: (root.vertical ? root.ox : root.ox + i * (root.bw + root.gap)) + (root.drag-index == i ? root.dx : 0);
+        y: (root.vertical ? root.oy + i * (root.bh + root.gap) : root.oy) + (root.drag-index == i ? root.dy : 0);
+        opacity: root.drag-index == i ? 0.85 : 1.0;
+        dragged(sx, sy) => {
+            if (root.drag-index != i) {
+                root.drag-index = i;
+                root.dx = 0;
+                root.dy = 0;
+            }
+            root.dx += sx;
+            root.dy += sy;
+        }
+        dropped() => {
+            if (root.drag-index == i) {
+                root.dropped(i, root.dx / 1px / Theme.zoom, root.dy / 1px / Theme.zoom);
+            }
+            root.drag-index = -1;
+            root.dx = 0;
+            root.dy = 0;
+        }
+    }
+}
+
 component Heading inherits Text {
     font-size: (19px * Theme.zoom);
     font-weight: 700;
@@ -238,6 +329,12 @@ export component MainWindow inherits Window {
     in-out property <int> theme; // 0 system, 1 light, 2 dark
     in-out property <int> page;  // 0 overview, 1 settings, 2 details
     callback theme-chosen(int);
+    // Drag to rearrange: box `index` was dropped (dx, dy) from its place, in 100 %-zoom px.
+    callback box-dropped(int, float, float);
+    in property <string> action-error;
+    // Can boxes be dragged: two or more, and a layout whose geometry is known (§5.6.2).
+    in property <bool> can-rearrange;
+    in property <bool> ctrl-required;
     callback zoom-chosen(int);
     in property <[string]> zoom-labels;
     in-out property <int> zoom-index;
@@ -282,6 +379,21 @@ export component MainWindow inherits Window {
         if root.page == 0: VerticalLayout {
             padding: (20px * Theme.zoom);
             spacing: (14px * Theme.zoom);
+            if root.action-error != "": Rectangle {
+                border-radius: (6px * Theme.zoom);
+                background: Theme.warn-bg;
+                border-width: (1px * Theme.zoom);
+                border-color: Theme.warn-border;
+                VerticalLayout {
+                    padding: (10px * Theme.zoom);
+                    Text {
+                        text: "Could not rearrange: " + root.action-error;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+
             if root.has-problems: Rectangle {
                 border-radius: (6px * Theme.zoom);
                 background: Theme.warn-bg;
@@ -299,7 +411,7 @@ export component MainWindow inherits Window {
             }
 
             Rectangle {
-                min-height: root.vertical ? (300px * Theme.zoom) : (190px * Theme.zoom);
+                min-height: root.vertical ? (340px * Theme.zoom) : (200px * Theme.zoom);
                 vertical-stretch: 1;
                 border-radius: (8px * Theme.zoom);
                 border-width: (1px * Theme.zoom);
@@ -308,7 +420,7 @@ export component MainWindow inherits Window {
                 Text {
                     x: (14px * Theme.zoom);
                     y: (10px * Theme.zoom);
-                    text: "Arrangement";
+                    text: root.can-rearrange ? "Arrangement · drag a computer beside, above or below another" : "Arrangement";
                     font-size: (12px * Theme.zoom);
                     color: Theme.muted;
                 }
@@ -317,23 +429,12 @@ export component MainWindow inherits Window {
                     horizontal-alignment: center;
                     color: Theme.muted;
                 }
-                if root.boxes.length > 0 && !root.vertical: HorizontalLayout {
-                    alignment: center;
-                    spacing: (32px * Theme.zoom);
-                    padding-top: (24px * Theme.zoom);
-                    for b in root.boxes: VerticalLayout {
-                        alignment: center;
-                        Computer { data: b; }
-                    }
-                }
-                if root.boxes.length > 0 && root.vertical: VerticalLayout {
-                    alignment: center;
-                    spacing: (16px * Theme.zoom);
-                    padding-top: (24px * Theme.zoom);
-                    for b in root.boxes: HorizontalLayout {
-                        alignment: center;
-                        Computer { data: b; }
-                    }
+                if root.boxes.length > 0: ArrangementArea {
+                    boxes: root.boxes;
+                    vertical: root.vertical;
+                    can-rearrange: root.can-rearrange;
+                    ctrl-required: root.ctrl-required;
+                    dropped(i, dx, dy) => { root.box-dropped(i, dx, dy); }
                 }
             }
 

@@ -119,12 +119,32 @@ pub struct PolicyConfig {
     pub flow_out: bool,
     /// Write this host's name to its device slot (0x1815, cosmetic, §7.6).
     pub write_slot_name: bool,
+    /// A name shorter than the one stored in the slot (§7.6.2 [OPEN]): "skip" (the spec's
+    /// recommendation) or "write" (write, read back, fall back to NUL padding; logged).
+    pub shorter_slot_name: ShorterSlotName,
     /// Report our own keyboard slot in our arrangement entry when we push it (local policy,
     /// see docs/QUESTIONS.md "keyboard_channel"). A macOS owner never filled it in itself.
     pub assert_keyboard_channel: bool,
     /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
     /// visible effect [OPEN]).
     pub write_slot_os: bool,
+}
+
+/// See [`PolicyConfig::shorter_slot_name`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShorterSlotName {
+    Skip,
+    Write,
+}
+
+impl From<ShorterSlotName> for linflow_hidpp::ShorterName {
+    fn from(v: ShorterSlotName) -> Self {
+        match v {
+            ShorterSlotName::Skip => Self::Skip,
+            ShorterSlotName::Write => Self::Write,
+        }
+    }
 }
 
 impl Default for PolicyConfig {
@@ -134,6 +154,7 @@ impl Default for PolicyConfig {
             keyboard_follow: true,
             flow_out: true,
             write_slot_name: true,
+            shorter_slot_name: ShorterSlotName::Skip,
             assert_keyboard_channel: true,
             write_slot_os: true,
         }

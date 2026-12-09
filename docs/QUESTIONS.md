@@ -80,3 +80,13 @@ sessions. Raw logs are local only; nothing below contains secrets.
   be lost (a possible cause of slow keyboard follow without Ctrl).
 - **0x1815 fn 8 (§7.6.3).** Implemented (kernel version, `os_type` 3), not yet verified live: what
   the macOS peer shows for Linux's OS is still to be checked.
+- **Q3 (§5.6.4, non-owner layout/order change), 2026-12-08.** From the GUI we pushed bodies that
+  changed only `layout` (horizontal ↔ vertical) and the order of the named entries (whole slot
+  records moved, counter + 1). The macOS owner applied them: its Flow screen showed the new layout,
+  and crossing followed the new edges (Linux above Mac: Bottom edge). Over the 10 s after each push it
+  sent no SettingsPacket or acknowledgement, only flow traffic (SetCurrentHost, InitiateFlow). Two
+  pushes 2 s apart (counter 24 then 25) were both taken. Never sent: corner layouts (still [OPEN]).
+- **§7.6.2 shorter names and 0x1815 after a restart, 2026-12-08.** Not answered yet. With
+  `policy.shorter_slot_name = "write"`, every 0x1815 call after a flow-in failed: fn 0 reported
+  0 hosts, the name read timed out, and fn 8 got error 0x07 (invalid function). The same calls had
+  worked earlier that day. Still open.

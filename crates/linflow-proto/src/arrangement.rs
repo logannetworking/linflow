@@ -35,12 +35,27 @@ impl Slot {
     }
 }
 
+/// Layout strings with known geometry (§5.6.2 [CONFIRMED]).
+pub const LAYOUT_HORIZONTAL: &str = "horizontal";
+pub const LAYOUT_VERTICAL: &str = "vertical";
+
 /// Layout string. Unknown/corner layouts give no edges (§5.6.2 [OPEN]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Horizontal,
     Vertical,
     Other,
+}
+
+impl Layout {
+    /// The wire string, for layouts we may send.
+    pub fn wire_name(self) -> Option<&'static str> {
+        match self {
+            Self::Horizontal => Some(LAYOUT_HORIZONTAL),
+            Self::Vertical => Some(LAYOUT_VERTICAL),
+            Self::Other => None,
+        }
+    }
 }
 
 /// `SettingsPacket` v1 body. Flags kept as raw bytes so pushes re-encode byte-identically.
@@ -166,8 +181,8 @@ impl Arrangement {
 
     pub fn layout_kind(&self) -> Layout {
         match self.layout.as_str() {
-            "horizontal" => Layout::Horizontal,
-            "vertical" => Layout::Vertical,
+            LAYOUT_HORIZONTAL => Layout::Horizontal,
+            LAYOUT_VERTICAL => Layout::Vertical,
             _ => Layout::Other,
         }
     }
@@ -262,6 +277,46 @@ impl Arrangement {
             .collect();
         dups.dedup();
         dups
+    }
+
+    /// The same arrangement with `layout` and its named hosts in `order` (§5.6.2: array
+    /// position is place, 0 = left/top). Whole slot records move (channel, keyboard channel,
+    /// `enabled` stay with their host); empty and removed slots keep their positions.
+    /// Counter + 1, header unchanged.
+    ///
+    /// Local policy, on the maintainer's decision (2026-12-08): whether a non-owner may change
+    /// the order or layout is §5.6.4 [OPEN]. `None` for a layout without known geometry, if
+    /// `order` is not exactly the named hosts (each once), or if nothing changes.
+    pub fn rearranged(&self, layout: Layout, order: &[&str]) -> Option<Self> {
+        let layout = layout.wire_name()?;
+        let named: Vec<usize> = (0..SLOT_COUNT)
+            .filter(|&i| self.slots.get(i).is_some_and(Slot::names_host))
+            .collect();
+        if order.len() != named.len() {
+            return None;
+        }
+        let mut next = self.clone();
+        layout.clone_into(&mut next.layout);
+        for (&pos, host) in named.iter().zip(order) {
+            let Located::At(from) = self.locate(host) else {
+                return None; // unknown, duplicated in the arrangement, or not a host
+            };
+            *next.slots.get_mut(pos)? = self.slots.get(from)?.clone();
+        }
+        // Each host exactly once: a repeat in `order` would leave another host out.
+        let once = |i: usize| {
+            next.slots
+                .get(i)
+                .is_some_and(|s| order.iter().filter(|h| **h == s.host_id).count() == 1)
+        };
+        if !named.iter().all(|&i| once(i)) {
+            return None;
+        }
+        if next == *self {
+            return None;
+        }
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
     }
 
     /// The corrected arrangement to push back, if one is needed (§5.6.4):

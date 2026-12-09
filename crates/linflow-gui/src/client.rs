@@ -25,6 +25,25 @@ async fn fetch(p: &LinflowProxy<'_>) -> zbus::Result<Status> {
     })
 }
 
+/// Ask the daemon to rearrange. `Err` carries a message for the user.
+pub async fn set_arrangement(vertical: bool, order: Vec<String>) -> Result<(), String> {
+    let conn = zbus::Connection::session()
+        .await
+        .map_err(|e| format!("no session bus: {e}"))?;
+    let proxy = LinflowProxy::new(&conn)
+        .await
+        .map_err(|e| format!("daemon not reachable: {e}"))?;
+    let refs: Vec<&str> = order.iter().map(String::as_str).collect();
+    let layout = if vertical { "vertical" } else { "horizontal" };
+    proxy
+        .set_arrangement(layout, &refs)
+        .await
+        .map_err(|e| match e {
+            zbus::Error::MethodError(_, Some(msg), _) => msg,
+            other => other.to_string(),
+        })
+}
+
 /// Run until the bus connection fails. `on_update` is called with every new reading.
 pub async fn watch(on_update: impl Fn(Option<Status>)) -> anyhow::Result<()> {
     let conn = zbus::Connection::session()

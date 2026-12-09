@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use linflow_hidpp::enumerate::{Candidate, find_change_host_devices, find_flow_devices};
-use linflow_hidpp::{Device, HidppError, Hidraw, HostInfo, HostOs, SlotLabel};
+use linflow_hidpp::{
+    Device, HidppError, Hidraw, HostInfo, HostOs, NameWrite, ShorterName, SlotLabel,
+};
 use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity, DeviceKey, KeyId};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, info, trace, warn};
@@ -44,7 +46,7 @@ enum Cmd {
         keyboard: Option<(DeviceIdentity, u8)>,
         reply: Reply<()>,
     },
-    SetName(String, Reply<bool>),
+    SetName(String, ShorterName, Reply<NameWrite>),
     KeyboardSlot(DeviceIdentity, Reply<Option<u8>>),
     SetOs(HostOs, Reply<bool>),
     SlotLabels(Reply<Vec<SlotLabel>>),
@@ -121,8 +123,12 @@ impl DeviceManager {
         self.ask(Cmd::SlotLabels).await
     }
 
-    pub async fn set_slot_name(&self, name: String) -> anyhow::Result<bool> {
-        self.ask(|reply| Cmd::SetName(name, reply)).await
+    pub async fn set_slot_name(
+        &self,
+        name: String,
+        shorter: ShorterName,
+    ) -> anyhow::Result<NameWrite> {
+        self.ask(|reply| Cmd::SetName(name, shorter, reply)).await
     }
 }
 
@@ -185,10 +191,10 @@ impl Worker {
                         .and_then(|h| h.dev.host_slots().map_err(Into::into));
                     let _ = r.send(res);
                 }
-                Cmd::SetName(name, r) => {
+                Cmd::SetName(name, shorter, r) => {
                     let res = self
                         .mouse()
-                        .and_then(|h| h.dev.set_host_name(&name).map_err(Into::into));
+                        .and_then(|h| h.dev.set_host_name(&name, shorter).map_err(Into::into));
                     let _ = r.send(res);
                 }
             }

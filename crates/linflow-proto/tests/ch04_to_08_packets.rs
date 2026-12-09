@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! spec ch. 4–8: discovery, session packets, flow control, arrangement, lifecycle vectors.
 
-use linflow_proto::arrangement::{Arrangement, Located, REMOVED_HOST_ID};
+use linflow_proto::arrangement::{Arrangement, Layout, Located, REMOVED_HOST_ID};
 use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity, DeviceKey};
 use linflow_proto::message::Message;
 use linflow_proto::packets::*;
@@ -381,4 +381,39 @@ fn sec_8_8_presence_and_removal_vectors() {
         removed.encode_body_bytes(),
         tv::bytes(&["ch8_lifecycle", "removed"])
     );
+}
+
+/// Local policy (maintainer decision 2026-12-08, §5.6.4 [OPEN] for non-owner edits): reordering
+/// moves whole slot records, keeps empty slots in place and bumps the counter.
+#[test]
+fn sec_5_6_2_rearranged() {
+    let a = settings(); // horizontal [hostB, hostA, empty]
+    let r = a
+        .rearranged(Layout::Horizontal, &["hostA", "hostB"])
+        .unwrap();
+    assert_eq!(r.slots[0].host_id, "hostA");
+    assert_eq!(r.slots[0], a.slots[1]);
+    assert_eq!(r.slots[1], a.slots[0]);
+    assert_eq!(r.slots[2], a.slots[2]);
+    assert_eq!(r.counter, a.counter.wrapping_add(1));
+    assert_eq!(
+        (r.device, r.channel, &r.layout),
+        (a.device, a.channel, &a.layout)
+    );
+    assert_eq!(r.edge_to("hostB", "hostA"), Some(Edge::Left));
+    // Same layout and order: nothing to push.
+    assert_eq!(a.rearranged(Layout::Horizontal, &["hostB", "hostA"]), None);
+    // Same order, stacked: hostB above hostA.
+    let v = a.rearranged(Layout::Vertical, &["hostB", "hostA"]).unwrap();
+    assert_eq!(v.layout, "vertical");
+    assert_eq!(v.slots, a.slots);
+    assert_eq!(v.edge_to("hostB", "hostA"), Some(Edge::Bottom));
+    // Never send a layout without known geometry (§5.6.2 [OPEN]).
+    assert_eq!(a.rearranged(Layout::Other, &["hostA", "hostB"]), None);
+    // Not exactly the named hosts.
+    let h = Layout::Horizontal;
+    assert_eq!(a.rearranged(h, &["hostA"]), None);
+    assert_eq!(a.rearranged(h, &["hostA", "hostA"]), None);
+    assert_eq!(a.rearranged(h, &["hostA", "hostZ"]), None);
+    assert_eq!(a.rearranged(h, &["hostA", "hostB", ""]), None);
 }

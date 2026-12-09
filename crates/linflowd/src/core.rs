@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
 use linflow_ipc::SessionPhase;
-use linflow_proto::arrangement::{Arrangement, Located, REMOVED_HOST_ID};
+use linflow_proto::arrangement::{Arrangement, Layout, Located, REMOVED_HOST_ID};
 use linflow_proto::device_key::DeviceIdentity;
 use linflow_proto::message::Message;
 use linflow_proto::packets::{
@@ -498,6 +498,44 @@ impl Core {
         })
     }
 
+    /// Push a new layout and host order (left→right or top→bottom, §5.6.2) to every connected
+    /// peer. Local policy on the maintainer's decision (2026-12-08): a non-owner changing them
+    /// is §5.6.4 [OPEN], so the I/O layer logs what peers send back.
+    pub fn rearrange(&mut self, layout: Layout, order: &[String]) -> Result<Vec<Action>, String> {
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        let refs: Vec<&str> = order.iter().map(String::as_str).collect();
+        let next = a.rearranged(layout, &refs).ok_or(
+            "the layout must be horizontal or vertical, the order must list every computer in \
+             the arrangement exactly once, and something must change",
+        )?;
+        let mut hosts: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.present)
+            .map(|(h, _)| h.clone())
+            .collect();
+        hosts.sort();
+        if hosts.is_empty() {
+            return Err("no connected computer to send the new order to".to_owned());
+        }
+        warn!(
+            counter = next.counter,
+            layout = %next.layout,
+            ?order,
+            "pushing a rearranged arrangement as a non-owner (§5.6.4 [OPEN])"
+        );
+        self.state.set_arrangement(&next);
+        let mut out = vec![Action::ArrangementChanged, Action::Persist];
+        out.extend(hosts.into_iter().map(|host| Action::PushSettings {
+            host,
+            arrangement: next.clone(),
+        }));
+        Ok(out)
+    }
+
     /// A SettingsPacket from `host` (§5.6.3, §5.6.4, §8.4 step 7, §8.8).
     pub fn on_settings(&mut self, host: &str, a: &Arrangement) -> Vec<Action> {
         if a.device != self.device {
@@ -775,6 +813,45 @@ mod tests {
         c.on_session_up("hostA", "hostA");
         c.on_device_connected("hostA");
         (c, now)
+    }
+
+    #[test]
+    fn rearrange_pushes_to_peers() {
+        let (mut c, _) = added_and_connected();
+        let h = Layout::Horizontal;
+        assert!(c.rearrange(h, &["hostL".into(), "hostA".into()]).is_err()); // nothing received yet
+        let a = settings("present");
+        c.on_settings("hostA", &a);
+        let order: Vec<String> = a
+            .slots
+            .iter()
+            .rev()
+            .filter(|s| s.names_host())
+            .map(|s| s.host_id.clone())
+            .collect();
+        let acts = c.rearrange(h, &order).unwrap();
+        let pushed: Vec<&Arrangement> = acts
+            .iter()
+            .filter_map(|x| match x {
+                Action::PushSettings { host, arrangement } if host == "hostA" => Some(arrangement),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pushed.len(), 1);
+        let p = pushed[0];
+        let got: Vec<&str> = p
+            .slots
+            .iter()
+            .filter(|s| s.names_host())
+            .map(|s| s.host_id.as_str())
+            .collect();
+        assert_eq!(got, order.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(c.state.arrangement().as_ref(), Some(p));
+        // Same order again: refused, nothing to push.
+        assert!(c.rearrange(h, &order).is_err());
+        assert!(c.rearrange(h, &["hostZ".into()]).is_err());
+        assert!(c.rearrange(Layout::Vertical, &order).is_ok());
+        assert_eq!(c.state.arrangement().unwrap().layout, "vertical");
     }
 
     #[test]

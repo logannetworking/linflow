@@ -7,12 +7,27 @@ use anyhow::Context;
 use linflow_ipc::{
     ArrangementStatus, BUS_NAME, DeviceSlot, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
 };
-use tokio::sync::watch;
+use std::time::Duration;
+
+use linflow_proto::arrangement::{LAYOUT_HORIZONTAL, LAYOUT_VERTICAL, Layout};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};
+use zbus::fdo;
 use zbus::object_server::InterfaceRef;
+
+/// A request from a client that the daemon loop must carry out.
+#[derive(Debug)]
+pub enum Command {
+    SetArrangement {
+        layout: Layout,
+        order: Vec<String>,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+}
 
 pub struct Iface {
     rx: watch::Receiver<Status>,
+    cmd: mpsc::UnboundedSender<Command>,
 }
 
 // The interface name must be a literal here; `interface_name_matches` ties it to the constant.
@@ -62,18 +77,58 @@ impl Iface {
     fn device_slots(&self) -> Vec<DeviceSlot> {
         self.rx.borrow().device_slots.clone()
     }
+
+    async fn set_arrangement(&self, layout: String, order: Vec<String>) -> fdo::Result<()> {
+        let layout = match layout.as_str() {
+            LAYOUT_HORIZONTAL => Layout::Horizontal,
+            LAYOUT_VERTICAL => Layout::Vertical,
+            other => {
+                return Err(fdo::Error::InvalidArgs(format!(
+                    "layout must be \"{LAYOUT_HORIZONTAL}\" or \"{LAYOUT_VERTICAL}\", not {other:?}"
+                )));
+            }
+        };
+        let (reply, answer) = oneshot::channel();
+        self.cmd
+            .send(Command::SetArrangement {
+                layout,
+                order,
+                reply,
+            })
+            .map_err(|_| fdo::Error::Failed("the daemon is shutting down".to_owned()))?;
+        match tokio::time::timeout(Duration::from_secs(5), answer).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(e))) => Err(fdo::Error::InvalidArgs(e)),
+            _ => Err(fdo::Error::Failed(
+                "the daemon did not answer (still starting?)".to_owned(),
+            )),
+        }
+    }
 }
 
 /// Connect to the session bus, own [`BUS_NAME`] and serve `rx`. The returned connection must
 /// be kept alive for as long as the service should exist.
-pub async fn serve(rx: watch::Receiver<Status>) -> anyhow::Result<zbus::Connection> {
-    serve_as(rx, BUS_NAME).await
+pub async fn serve(
+    rx: watch::Receiver<Status>,
+    cmd: mpsc::UnboundedSender<Command>,
+) -> anyhow::Result<zbus::Connection> {
+    serve_as(rx, cmd, BUS_NAME).await
 }
 
-async fn serve_as(rx: watch::Receiver<Status>, name: &str) -> anyhow::Result<zbus::Connection> {
+async fn serve_as(
+    rx: watch::Receiver<Status>,
+    cmd: mpsc::UnboundedSender<Command>,
+    name: &str,
+) -> anyhow::Result<zbus::Connection> {
     let conn = zbus::connection::Builder::session()?
         .name(name.to_owned())?
-        .serve_at(OBJECT_PATH, Iface { rx: rx.clone() })?
+        .serve_at(
+            OBJECT_PATH,
+            Iface {
+                rx: rx.clone(),
+                cmd,
+            },
+        )?
         .build()
         .await
         .with_context(|| format!("owning {name} on the session bus"))?;
@@ -159,7 +214,24 @@ mod tests {
         let name = format!("{BUS_NAME}.Test{}", std::process::id());
         let mut st = Status::starting("linux-a");
         let (tx, rx) = watch::channel(st.clone());
-        let _server = serve_as(rx, &name).await.expect("serve");
+        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+        let _server = serve_as(rx, cmd_tx, &name).await.expect("serve");
+        // Stand-in daemon loop: accept one order, refuse anything else.
+        tokio::spawn(async move {
+            while let Some(Command::SetArrangement {
+                layout,
+                order,
+                reply,
+            }) = cmd_rx.recv().await
+            {
+                let ok = layout == Layout::Vertical && order == ["peer-b", "linux-a"];
+                let _ = reply.send(if ok {
+                    Ok(())
+                } else {
+                    Err("bad order".to_owned())
+                });
+            }
+        });
 
         let client = zbus::Connection::session().await.unwrap();
         let proxy = LinflowProxy::builder(&client)
@@ -198,5 +270,20 @@ mod tests {
         assert_eq!(proxy.arrangement().await.unwrap(), st.arrangement);
         assert_eq!(proxy.device().await.unwrap(), st.device);
         assert_eq!(proxy.device_slots().await.unwrap(), st.device_slots);
+
+        proxy
+            .set_arrangement("vertical", &["peer-b", "linux-a"])
+            .await
+            .unwrap();
+        let err = proxy
+            .set_arrangement("vertical", &["linux-a"])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("bad order"), "{err}");
+        let err = proxy
+            .set_arrangement("left-top", &["peer-b", "linux-a"])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("layout must be"), "{err}");
     }
 }
