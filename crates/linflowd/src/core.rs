@@ -75,6 +75,10 @@ pub struct Core {
     /// The peer whose SettingsPacket last removed us (§8.8). For status only; never cleared,
     /// shown while UNCONFIGURED.
     pub removed_by: Option<String>,
+    /// Experimental add mode started from this computer (local policy; the spec only saw adds
+    /// started on the native side, §8.4): until then, broadcast flag-1 InitiateDiscovery even
+    /// while UNCONFIGURED, and accept sessions from hosts not in our table.
+    pub add_until: Option<Instant>,
 }
 
 /// Validate a host id for our own use (§5.6.1a, §1.2).
@@ -95,6 +99,7 @@ impl Core {
             last_seen: HashMap::new(),
             last_initiate: None,
             removed_by: None,
+            add_until: None,
         }
     }
 
@@ -356,7 +361,8 @@ impl Core {
     /// Periodic work: InitiateDiscovery while configured (§8.3), provisional expiry (§8.4).
     pub fn on_tick(&mut self, now: Instant, unix: u64) -> Vec<Action> {
         let mut out = self.expire_provisional(unix);
-        if !self.configured() || self.own_slot.is_none() {
+        let adding = self.adding(now);
+        if (!self.configured() && !adding) || self.own_slot.is_none() {
             return out;
         }
         let period = Duration::from_millis(self.cfg.discovery.period_ms);
@@ -373,7 +379,12 @@ impl Core {
         let payload = InitiateDiscovery {
             device: self.device,
             channel,
-            flag: self.cfg.discovery.initiate_flag,
+            // flag 1 is what an owner with its add flow open sends (§8.4 round 1)
+            flag: if adding {
+                1
+            } else {
+                self.cfg.discovery.initiate_flag
+            },
         }
         .to_bytes();
         out.push(Action::Broadcast {
@@ -435,10 +446,20 @@ impl Core {
 
     // ------------------------------------------------------------ sessions (ch. 3, 5, 8)
 
+    /// Start (or extend) add mode for `secs`; the next tick broadcasts at once.
+    pub fn start_add(&mut self, now: Instant, secs: u64) {
+        self.add_until = Some(now + Duration::from_secs(secs));
+        self.last_initiate = None;
+    }
+
+    pub fn adding(&self, now: Instant) -> bool {
+        self.add_until.is_some_and(|t| now < t)
+    }
+
     /// A peer dialed us and sent a valid ClientHello. Accept only peers in our table
     /// (§8.5 [INFERRED: recommendation]) and keep one session per peer (§8.5 [INFERRED]).
     pub fn on_incoming(&mut self, host: &str, now: Instant) -> Result<(), &'static str> {
-        if !self.state.peers.contains_key(host) {
+        if !self.state.peers.contains_key(host) && !self.adding(now) {
             return Err("host is not in our peer table");
         }
         if self.sessions.contains_key(host) {
@@ -844,6 +865,30 @@ mod tests {
         assert!(c.on_incoming("hostA", now).is_err(), "one session per peer");
         c.on_session_down("hostA", now);
         assert!(c.on_incoming("hostA", now).is_ok());
+    }
+
+    #[test]
+    fn add_mode_broadcasts_flag1_while_unconfigured_and_accepts_unknown() {
+        let mut c = core();
+        let now = Instant::now();
+        assert!(c.on_tick(now, 0).is_empty(), "unconfigured: silent");
+        assert!(c.on_incoming("hostA", now).is_err());
+        c.start_add(now, 120);
+        let t = c.on_tick(now, 0);
+        let want = InitiateDiscovery {
+            device: c.device,
+            channel: c.own_channel().unwrap(),
+            flag: 1,
+        }
+        .to_bytes();
+        assert!(t.contains(&Action::Broadcast {
+            port: PORT_DISCOVERY_BROADCAST,
+            payload: want
+        }));
+        assert!(c.on_incoming("hostA", now).is_ok());
+        // Expired: silent again.
+        let later = now + Duration::from_secs(121);
+        assert!(c.on_tick(later, 0).is_empty());
     }
 
     #[test]

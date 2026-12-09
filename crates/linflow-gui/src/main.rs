@@ -46,6 +46,19 @@ pub fn show(w: &MainWindow) {
     }
 }
 
+/// Tick the add-mode countdown down once a second until it reaches 0.
+fn countdown(weak: slint::Weak<MainWindow>) {
+    slint::Timer::single_shot(std::time::Duration::from_secs(1), move || {
+        if let Some(w) = weak.upgrade() {
+            let left = w.get_adding_left() - 1;
+            w.set_adding_left(left.max(0));
+            if left > 0 {
+                countdown(weak);
+            }
+        }
+    });
+}
+
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
@@ -391,6 +404,24 @@ fn main() -> anyhow::Result<()> {
                 let _ = weak.upgrade_in_event_loop(move |w| {
                     w.set_settings_error(msg.clone().into());
                     w.set_action_error(msg.into());
+                });
+            });
+        }
+    });
+    window.on_start_add({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || {
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let res = client::start_add().await;
+                let _ = weak.upgrade_in_event_loop(move |w| match res {
+                    Ok(secs) => {
+                        w.set_action_error("".into());
+                        w.set_adding_left(i32::try_from(secs).unwrap_or(120));
+                        countdown(w.as_weak());
+                    }
+                    Err(e) => w.set_action_error(format!("Could not start adding: {e}").into()),
                 });
             });
         }

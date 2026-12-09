@@ -213,6 +213,9 @@ struct Daemon {
     capture_until: Option<Instant>,
     /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
     incoming: HashSet<String>,
+    /// Where accepted connections go; `listening` once session::listen is running.
+    hello_tx: mpsc::UnboundedSender<session::Hello>,
+    listening: bool,
     /// Set by the control interface's Restart(): leave the loop and start again.
     restart_requested: bool,
     /// Where settings changes are written (docs/GUI.md §4), and what was last written there.
@@ -308,6 +311,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     };
 
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
+    let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Hello>();
     let (link_tx, mut link_rx) = mpsc::unbounded_channel::<Connection>();
     let mut d = Daemon {
         flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
@@ -332,6 +336,8 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         other_device: BTreeMap::new(),
         capture_until: None,
         incoming: HashSet::new(),
+        hello_tx,
+        listening: false,
         restart_requested: false,
         cfg_path,
         saved_cfg: cfg.clone(),
@@ -343,13 +349,8 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         d.on_device_ready(f).await?;
     }
 
-    let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Hello>();
     if d.core.cfg.session.listen {
-        if let Err(e) =
-            session::listen(d.key.clone(), d.core.cfg.session.hello_timeout_ms, hello_tx).await
-        {
-            warn!("not accepting incoming sessions: {e:#}");
-        }
+        d.start_listening().await;
     }
     if !d.core.cfg.session.dial {
         warn!("session.dial = false: not dialing peers, waiting for them to dial us");
@@ -481,6 +482,16 @@ async fn select_device(
             tokio::time::sleep(Duration::from_secs(5)).await;
             continue;
         }
+        // Local policy: with one Flow-capable device on this host it is the only one we could
+        // share, so use it now instead of waiting for a peer to confirm it. Not when its devid
+        // is ambiguous (alternate model-id words, §7.3 [OPEN]): a peer's frame picks the key.
+        if let [only] = found.as_slice() {
+            if only.alt_keys.is_empty() {
+                info!("first run: one Flow-capable device; using it");
+                let k = only.key.clone();
+                break (found, 0, k);
+            }
+        }
         if !told {
             told = true;
             info!(
@@ -582,6 +593,22 @@ impl Daemon {
         tokio::spawn(session::run(params, None, rx, self.sess_tx.clone()));
     }
 
+    async fn start_listening(&mut self) {
+        if self.listening {
+            return;
+        }
+        match session::listen(
+            self.key.clone(),
+            self.core.cfg.session.hello_timeout_ms,
+            self.hello_tx.clone(),
+        )
+        .await
+        {
+            Ok(()) => self.listening = true,
+            Err(e) => warn!("not accepting incoming sessions: {e:#}"),
+        }
+    }
+
     /// A peer dialed us (session::listen). Accept it if the core agrees.
     fn on_incoming(&mut self, h: session::Hello) {
         let host = h.hello.host_id.clone();
@@ -666,6 +693,9 @@ impl Daemon {
                 return;
             }
         };
+        if self.core.adding(Instant::now()) {
+            info!(from = %dg.from, port = dg.local_port, packet = ?pkt, "add mode: discovery packet");
+        }
         let acts = self
             .core
             .on_discovery(dg.from, dg.local_port, &pkt, Instant::now(), unix_now());
@@ -737,6 +767,18 @@ impl Daemon {
                     Err(e) => Err(e),
                 };
                 let _ = reply.send(answer);
+            }
+            dbus::Command::StartAdd { reply } => {
+                const ADD_SECS: u64 = 120;
+                info!(
+                    secs = ADD_SECS,
+                    "add mode started here (experiment): flag-1 InitiateDiscovery, listening on TCP, logging every discovery packet"
+                );
+                self.core.start_add(Instant::now(), ADD_SECS);
+                self.start_listening().await;
+                let _ = reply.send(ADD_SECS as u32);
+                let acts = self.core.on_tick(Instant::now(), unix_now());
+                self.exec(acts).await;
             }
             dbus::Command::Restart { reply } => {
                 info!("restart requested over D-Bus");

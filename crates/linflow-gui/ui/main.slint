@@ -470,6 +470,9 @@ export component MainWindow inherits Window {
     in property <string> restart-pending;
     callback settings-opened();
     callback start-daemon();
+    callback start-add();
+    // Seconds left in add mode, 0 when off.
+    in property <int> adding-left;
     callback autostart-toggled(bool);
     in-out property <bool> autostart;
     callback set-ctrl(bool);
@@ -565,6 +568,13 @@ export component MainWindow inherits Window {
                     text: root.can-rearrange ? "Arrangement · drag a computer beside, above or below another" : "Arrangement";
                     font-size: (12px * Theme.zoom);
                     color: Theme.muted;
+                }
+                if root.daemon-up: Button {
+                    x: parent.width - self.width - (8px * Theme.zoom);
+                    y: (6px * Theme.zoom);
+                    text: root.adding-left > 0 ? "Looking for computers… " + root.adding-left + " s" : "Add a computer";
+                    enabled: root.adding-left == 0;
+                    clicked => { root.start-add(); }
                 }
                 if root.boxes.length == 0: VerticalLayout {
                     alignment: center;

@@ -53,6 +53,11 @@ pub async fn set_ctrl_required(on: bool) -> Result<(), String> {
         .map_err(user_message)
 }
 
+/// Start the experimental add mode; returns how many seconds it lasts.
+pub async fn start_add() -> Result<u32, String> {
+    proxy().await?.start_add().await.map_err(user_message)
+}
+
 /// Ask the daemon to restart itself.
 pub async fn restart() -> Result<(), String> {
     proxy().await?.restart().await.map_err(user_message)

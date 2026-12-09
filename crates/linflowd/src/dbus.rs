@@ -32,6 +32,9 @@ pub enum Command {
     Restart {
         reply: oneshot::Sender<()>,
     },
+    StartAdd {
+        reply: oneshot::Sender<u32>,
+    },
     SetSettings {
         changes: BTreeMap<String, SettingValue>,
         reply: oneshot::Sender<Result<Vec<String>, String>>,
@@ -117,6 +120,12 @@ impl Iface {
         let (reply, answer) = oneshot::channel();
         self.send(Command::SetCtrlRequired { on, reply })?;
         Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    async fn start_add(&self) -> fdo::Result<u32> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::StartAdd { reply })?;
+        Self::wait(answer).await
     }
 
     async fn restart(&self) -> fdo::Result<()> {

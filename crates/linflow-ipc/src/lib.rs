@@ -290,6 +290,10 @@ pub trait Linflow {
     /// need a restart. Replies before it goes.
     fn restart(&self) -> zbus::Result<()>;
 
+    /// Experimental: act like a computer whose "add a computer" screen is open, for the
+    /// returned number of seconds (spec §8.4 only saw this started on the native side).
+    fn start_add(&self) -> zbus::Result<u32>;
+
     /// Every GUI-editable setting by dotted key ([`settings`]).
     fn get_settings(&self) -> zbus::Result<std::collections::HashMap<String, OwnedValue>>;
 
