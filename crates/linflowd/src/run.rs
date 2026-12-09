@@ -14,7 +14,10 @@ use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
 use linflow_proto::entropy::OsEntropy;
 use linflow_proto::frame::FrameHeader;
-use linflow_proto::packets::{DiscoveryPacket, InitiateFlow, SetCurrentHost};
+use linflow_proto::packets::{
+    ClientDeviceConnect, DeviceConnect, DiscoveryPacket, InitiateFlow, ServerDeviceConnect,
+    SetCurrentHost,
+};
 use linflow_proto::session::{
     DeviceInner, GlobalInner, SessionPacket, open_device_frame, seal_device_frame, wrap_device_data,
 };
@@ -896,9 +899,7 @@ impl Daemon {
                     DeviceInner::SetCurrentHost(_) => {
                         debug!(peer = %host, "SetCurrentHost ignored (we switch immediately, §6.5.3)");
                     }
-                    DeviceInner::ClientDeviceConnect(c) => {
-                        info!(peer = %host, slot = c.0.channel, from_host = %c.0.host_id, "unexpected: peer sent ClientDeviceConnect");
-                    }
+                    DeviceInner::ClientDeviceConnect(c) => self.on_client_device_connect(host, &c),
                     DeviceInner::Unknown { type_name, version } => {
                         info!(peer = %host, %type_name, version, "unexpected: unknown inner packet");
                     }
@@ -920,6 +921,30 @@ impl Daemon {
                 info!(peer = %host, %type_name, version, "unexpected: unknown session packet")
             }
         }
+    }
+
+    /// §5.5 [CONFIRMED]: as the responder, answer ClientDeviceConnect with ServerDeviceConnect;
+    /// the peer then shows us as connected. The responder checks devid/serial [INFERRED].
+    fn on_client_device_connect(&mut self, host: &str, c: &ClientDeviceConnect) {
+        if !self.incoming.contains(host) {
+            info!(peer = %host, slot = c.0.channel, from_host = %c.0.host_id, "unexpected: ClientDeviceConnect on a session we dialed");
+            return;
+        }
+        if c.0.device != self.core.device {
+            warn!(peer = %host, "ClientDeviceConnect for another device; not answered (§5.5)");
+            return;
+        }
+        let Some(own) = self.core.own_slot else {
+            return;
+        };
+        let sdc = ServerDeviceConnect(DeviceConnect {
+            device: self.core.device,
+            channel: u32::from(own),
+            host_id: self.core.host_id.clone(),
+        });
+        self.send_device_data(host, &sdc);
+        info!(peer = %host, slot = c.0.channel, "device connected (answered ClientDeviceConnect, §5.5)");
+        self.core.on_device_connected(host);
     }
 
     async fn on_initiate_flow(&mut self, host: &str, f: &InitiateFlow) {

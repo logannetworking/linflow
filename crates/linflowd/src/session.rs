@@ -411,6 +411,9 @@ async fn steady(
 ) -> anyhow::Result<()> {
     let mut rng = OsEntropy;
     let _ = events.send((p.host.clone(), SessEvent::Up { peer_host_id }));
+    // §5.5 [CONFIRMED]: only the initiator sends ClientDeviceConnect; the responder answers it
+    // (run.rs). The responder is the role that already opened a first frame in `accept`.
+    let initiator = first.is_none();
     if let Some(payload) = first {
         match decode_payload(&payload, &p.key) {
             Ok(pkt) => {
@@ -433,7 +436,7 @@ async fn steady(
             _ = ticker.tick() => {
                 let f = session.seal(&heartbeat(&p.own_host_id), &mut rng);
                 wr.write_all(&f).await?;
-                if !device_connect_sent && Instant::now() >= connect_at {
+                if initiator && !device_connect_sent && Instant::now() >= connect_at {
                     device_connect_sent = true;
                     let cdc = ClientDeviceConnect(DeviceConnect {
                         device: p.key.identity,
@@ -491,7 +494,15 @@ mod tests {
     }
 
     /// Drive a genuine initiator against `accept`; returns every byte the initiator sent.
+    /// The initiator's side of a finished handshake: its socket, decoder and session.
+    type Client = (TcpStream, StreamDecoder, ps::Session);
+
     async fn genuine(key: &DeviceKey) -> (anyhow::Result<Incoming>, Vec<u8>) {
+        let (res, sent, _) = genuine_client(key).await;
+        (res, sent)
+    }
+
+    async fn genuine_client(key: &DeviceKey) -> (anyhow::Result<Incoming>, Vec<u8>, Client) {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
         let client = async {
@@ -512,7 +523,7 @@ mod tests {
             let f = est.session.seal(&heartbeat("hostA"), &mut rng);
             s.write_all(&f).await.unwrap();
             sent.extend_from_slice(&f);
-            (s, sent)
+            (s, sent, dec, est.session)
         };
         let server = async {
             let (sock, SocketAddr::V4(from)) = l.accept().await.unwrap() else {
@@ -522,8 +533,8 @@ mod tests {
                 .await
                 .map_err(|e| anyhow!("{e}"))
         };
-        let (res, (_keep_open, sent)) = tokio::join!(server, client);
-        (res, sent)
+        let (res, (s, sent, dec, session)) = tokio::join!(server, client);
+        (res, sent, (s, dec, session))
     }
 
     #[tokio::test]
@@ -536,6 +547,41 @@ mod tests {
             decode_payload(&inc.first, &key).unwrap(),
             SessionPacket::Heartbeat(_)
         ));
+    }
+
+    /// Review 2026-12-08 M6, spec §5.5: as the responder we never send ClientDeviceConnect
+    /// (we answer the initiator's with ServerDeviceConnect in run.rs); we do send heartbeats.
+    #[tokio::test]
+    async fn sec_5_5_responder_sends_no_client_device_connect() {
+        let key = Arc::new(key());
+        let (res, _, (mut s, mut dec, mut session)) = genuine_client(&key).await;
+        let inc = res.unwrap();
+        let cfg = SessionConfig {
+            heartbeat_ms: 20,
+            device_connect_delay_ms: 0,
+            ..SessionConfig::default()
+        };
+        let p = SessionParams {
+            host: "hostA".into(),
+            addr: Ipv4Addr::LOCALHOST,
+            key: key.clone(),
+            own_host_id: "hostB".into(),
+            own_channel: 1,
+            cfg,
+        };
+        let (_cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (ev_tx, _ev_rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(p, Some(inc), cmd_rx, ev_tx));
+        let mut heartbeats = 0;
+        let end = Instant::now() + Duration::from_millis(300);
+        while let Ok(Ok(frame)) = tokio::time::timeout_at(end, read_frame(&mut s, &mut dec)).await {
+            match decode_payload(&session.open(&frame).unwrap(), &key).unwrap() {
+                SessionPacket::Heartbeat(_) => heartbeats += 1,
+                other => panic!("responder sent {other:?}"),
+            }
+        }
+        assert!(heartbeats >= 3, "heartbeats: {heartbeats}");
+        task.abort();
     }
 
     /// Review 2026-12-08 H1: replaying a captured ClientHello, Promote and first session frame
