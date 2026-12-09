@@ -141,8 +141,8 @@ pub async fn watch(on_update: impl Fn(Option<Status>)) -> anyhow::Result<()> {
         .build()
         .await?;
     let props = PropertiesProxy::builder(&conn)
-        .destination(BUS_NAME)?
-        .path(OBJECT_PATH)?
+        .destination(BUS_NAME)
+        .path(OBJECT_PATH)
         .build()
         .await?;
     let dbus = DBusProxy::new(&conn).await?;

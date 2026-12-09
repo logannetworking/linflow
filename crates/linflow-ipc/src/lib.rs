@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
-use zvariant::{OwnedValue, Type, Value};
+use zbus::{OwnedVariant, Type, Variant};
 
 /// Well-known bus name owned by the daemon on the session bus.
 pub const BUS_NAME: &str = "io.github.logannetworking.Linflow";
@@ -91,7 +91,9 @@ impl SessionPhase {
 }
 
 /// The shared device, as far as this host knows it.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct DeviceStatus {
     /// The device has been found on this host's receiver since the daemon started.
     pub bound: bool,
@@ -102,7 +104,9 @@ pub struct DeviceStatus {
 }
 
 /// One known peer computer.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct PeerStatus {
     pub host_id: String,
     /// The peer's Easy-Switch slot (spec §5.6.1).
@@ -119,7 +123,9 @@ pub struct PeerStatus {
 }
 
 /// One slot of the arrangement (spec §5.6.1).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct SlotStatus {
     /// Empty for an empty or removed slot (spec §5.6.1a).
     pub host_id: String,
@@ -129,7 +135,9 @@ pub struct SlotStatus {
 }
 
 /// The last arrangement received or pushed (spec §5.6). Read-only (§5.6.4).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct ArrangementStatus {
     /// False until one has been received; every other field is then empty/zero.
     pub known: bool,
@@ -146,7 +154,9 @@ pub struct ArrangementStatus {
 
 /// What the shared device stores for one Easy-Switch slot (spec §7.6). Read by the daemon
 /// while the device is on this host and cached, so it may be stale. Cosmetic.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct DeviceSlot {
     /// 0-based Easy-Switch slot.
     pub slot: u8,
@@ -184,7 +194,9 @@ impl DeviceSlot {
 
 /// A keyboard for the linked-keyboard picker (spec §7.7.1): one seen on this computer, or the
 /// one the arrangement links. Identified by an opaque `reference`, never devid/serial.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct KeyboardStatus {
     pub reference: String,
     /// Display name; for a linked keyboard never seen here, empty.
@@ -196,7 +208,9 @@ pub struct KeyboardStatus {
 }
 
 /// An active condition worth showing the user (spec §9.8). Stays listed while it holds.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Variant, OwnedVariant,
+)]
 pub struct Problem {
     /// Stable machine code, e.g. `own_slot_unknown`. See [`problem`].
     pub code: String,
@@ -270,8 +284,7 @@ impl Status {
 #[zbus::proxy(
     interface = "io.github.logannetworking.Linflow1",
     default_service = "io.github.logannetworking.Linflow",
-    default_path = "/io/github/logannetworking/Linflow",
-    gen_blocking = false
+    default_path = "/io/github/logannetworking/Linflow"
 )]
 pub trait Linflow {
     #[zbus(property)]
@@ -326,19 +339,19 @@ pub trait Linflow {
     fn start_add(&self) -> zbus::Result<u32>;
 
     /// Every GUI-editable setting by dotted key ([`settings`]).
-    fn get_settings(&self) -> zbus::Result<std::collections::HashMap<String, OwnedValue>>;
+    fn get_settings(&self) -> zbus::Result<std::collections::HashMap<String, OwnedVariant>>;
 
     /// Validate all, write the config file, apply live keys. Returns the changed keys that need
     /// a daemon restart. Invalid input is an `InvalidArgs` error and nothing is written.
     fn set_settings(
         &self,
-        changes: std::collections::HashMap<&str, Value<'_>>,
+        changes: std::collections::HashMap<&str, Variant<'_>>,
     ) -> zbus::Result<Vec<String>>;
 }
 
 /// GUI-editable settings: keys, value types and their D-Bus form.
 pub mod settings {
-    use super::{OwnedValue, Value};
+    use super::{OwnedVariant, Variant};
 
     pub const KEYBOARD_FOLLOW: &str = "policy.keyboard_follow";
     pub const FLOW_OUT: &str = "policy.flow_out";
@@ -372,19 +385,19 @@ pub mod settings {
 
     impl SettingValue {
         /// From a D-Bus variant. Narrower integer types are accepted (busctl sends `u`/`i`).
-        pub fn from_value(v: &Value<'_>) -> Option<Self> {
+        pub fn from_value(v: &Variant<'_>) -> Option<Self> {
             Some(match v {
-                Value::Value(inner) => return Self::from_value(inner),
-                Value::Bool(b) => Self::Bool(*b),
-                Value::U64(n) => Self::U64(*n),
-                Value::U32(n) => Self::U64(u64::from(*n)),
-                Value::I64(n) => Self::I64(*n),
-                Value::I32(n) => Self::I64(i64::from(*n)),
-                Value::Str(s) => Self::Str(s.to_string()),
-                Value::Array(a) => Self::StrList(
+                Variant::Variant(inner) => return Self::from_value(inner),
+                Variant::Bool(b) => Self::Bool(*b),
+                Variant::U64(n) => Self::U64(*n),
+                Variant::U32(n) => Self::U64(u64::from(*n)),
+                Variant::I64(n) => Self::I64(*n),
+                Variant::I32(n) => Self::I64(i64::from(*n)),
+                Variant::Str(s) => Self::Str(s.to_string()),
+                Variant::Array(a) => Self::StrList(
                     a.iter()
                         .map(|x| match x {
-                            Value::Str(s) => Some(s.to_string()),
+                            Variant::Str(s) => Some(s.to_string()),
                             _ => None,
                         })
                         .collect::<Option<Vec<_>>>()?,
@@ -393,19 +406,19 @@ pub mod settings {
             })
         }
 
-        pub fn to_value(&self) -> Value<'static> {
+        pub fn to_value(&self) -> Variant<'static> {
             match self {
-                Self::Bool(b) => Value::from(*b),
-                Self::U64(n) => Value::from(*n),
-                Self::I64(n) => Value::from(*n),
-                Self::Str(s) => Value::from(s.clone()),
-                Self::StrList(l) => Value::from(l.clone()),
+                Self::Bool(b) => Variant::from(*b),
+                Self::U64(n) => Variant::from(*n),
+                Self::I64(n) => Variant::from(*n),
+                Self::Str(s) => Variant::from(s.clone()),
+                Self::StrList(l) => Variant::from(l.clone()),
             }
         }
 
-        pub fn to_owned_value(&self) -> OwnedValue {
+        pub fn to_owned_value(&self) -> OwnedVariant {
             // Only basic types and string arrays: never holds a file descriptor.
-            OwnedValue::try_from(self.to_value()).unwrap_or_else(|_| OwnedValue::from(false))
+            OwnedVariant::try_from(self.to_value()).unwrap_or_else(|_| OwnedVariant::from(false))
         }
     }
 }
@@ -429,13 +442,10 @@ mod settings_tests {
             assert_eq!(SettingValue::from_value(&owned), Some(v));
         }
         assert_eq!(
-            SettingValue::from_value(&zvariant::Value::from(7u32)),
+            SettingValue::from_value(&zbus::Variant::from(7u32)),
             Some(SettingValue::U64(7))
         );
-        assert_eq!(
-            SettingValue::from_value(&zvariant::Value::from(1.5f64)),
-            None
-        );
+        assert_eq!(SettingValue::from_value(&zbus::Variant::from(1.5f64)), None);
     }
 }
 

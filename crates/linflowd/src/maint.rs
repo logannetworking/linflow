@@ -41,10 +41,10 @@ pub enum Maint {
 }
 
 pub async fn run(dm: DeviceManager, job: Job, tx: mpsc::UnboundedSender<Maint>) {
-    if job.host_info {
-        if let Ok(info) = dm.host_info().await {
-            let _ = tx.send(Maint::OwnSlot(info.current_host));
-        }
+    if job.host_info
+        && let Ok(info) = dm.host_info().await
+    {
+        let _ = tx.send(Maint::OwnSlot(info.current_host));
     }
     // Every time, not once: reconnecting through a receiver resets the slot's name (live
     // finding, §7.6.2). Idempotent: reads first, writes only if it differs.

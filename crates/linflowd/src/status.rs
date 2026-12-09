@@ -101,15 +101,13 @@ pub fn build(i: &Inputs) -> Status {
                 .to_owned(),
         ));
     }
-    if !configured {
-        if let Some(by) = &core.removed_by {
-            problems.push(problem(
-                problem::REMOVED,
-                "§8.8",
-                by,
-                format!("{by} removed this computer from Flow."),
-            ));
-        }
+    if !configured && let Some(by) = &core.removed_by {
+        problems.push(problem(
+            problem::REMOVED,
+            "§8.8",
+            by,
+            format!("{by} removed this computer from Flow."),
+        ));
     }
     for p in &peers {
         if !p.last_error.is_empty() && p.session == SessionPhase::None.as_str() {
@@ -180,15 +178,15 @@ fn keyboards(core: &Core) -> Vec<linflow_ipc::KeyboardStatus> {
             linked: linked == Some((k.devid, k.serial)),
         })
         .collect();
-    if let Some((devid, serial)) = linked {
-        if !out.iter().any(|k| k.linked) {
-            out.push(linflow_ipc::KeyboardStatus {
-                reference: reference(linflow_proto::device_key::DeviceIdentity { devid, serial }),
-                name: String::new(),
-                eligible: false,
-                linked: true,
-            });
-        }
+    if let Some((devid, serial)) = linked
+        && !out.iter().any(|k| k.linked)
+    {
+        out.push(linflow_ipc::KeyboardStatus {
+            reference: reference(linflow_proto::device_key::DeviceIdentity { devid, serial }),
+            name: String::new(),
+            eligible: false,
+            linked: true,
+        });
     }
     out
 }

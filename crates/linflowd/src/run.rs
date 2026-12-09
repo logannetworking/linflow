@@ -120,10 +120,10 @@ pub fn resolve_host_id(cfg: &Config, state: &mut State) -> anyhow::Result<String
     if !valid_own_host_id(&id) {
         bail!("invalid host id {id:?} (empty, reserved, or longer than 63 bytes)");
     }
-    if let (Some(old), Some(_)) = (&state.host_id, &cfg.host_id) {
-        if *old != id {
-            warn!(%old, new = %id, "host id changed by config: peers will see a NEW computer (§8.9)");
-        }
+    if let (Some(old), Some(_)) = (&state.host_id, &cfg.host_id)
+        && *old != id
+    {
+        warn!(%old, new = %id, "host id changed by config: peers will see a NEW computer (§8.9)");
     }
     state.host_id = Some(id.clone());
     Ok(id)
@@ -269,13 +269,13 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             tokio::spawn(async move {
                 // Bind the device for switching / slot reads once it shows up.
                 loop {
-                    if let Ok(found) = dm2.scan().await {
-                        if let Some((i, _)) = persisted(&found, &st) {
-                            if let Some(f) = found.into_iter().nth(i) {
-                                let _ = dev_tx.send(f);
-                            }
-                            return;
+                    if let Ok(found) = dm2.scan().await
+                        && let Some((i, _)) = persisted(&found, &st)
+                    {
+                        if let Some(f) = found.into_iter().nth(i) {
+                            let _ = dev_tx.send(f);
                         }
+                        return;
                     }
                     // Rescan every 5 s, or at once when the mouse shows activity here.
                     let _ = tokio::time::timeout(Duration::from_secs(5), wake.notified()).await;
@@ -439,7 +439,7 @@ async fn systemd_restart(c: &zbus::Connection) -> anyhow::Result<()> {
             &(std::process::id(),),
         )
         .await?;
-    let unit: zbus::zvariant::OwnedObjectPath = reply.body().deserialize()?;
+    let unit: zbus::OwnedObjectPath = reply.body().deserialize()?;
     c.call_method(
         Some(SYSTEMD),
         unit.as_str(),
@@ -531,12 +531,12 @@ async fn select_device(
         // Local policy: with one Flow-capable device on this host it is the only one we could
         // share, so use it now instead of waiting for a peer to confirm it. Not when its devid
         // is ambiguous (alternate model-id words, §7.3 [OPEN]): a peer's frame picks the key.
-        if let [only] = found.as_slice() {
-            if only.alt_keys.is_empty() {
-                info!("first run: one Flow-capable device; using it");
-                let k = only.key.clone();
-                break (found, 0, k);
-            }
+        if let [only] = found.as_slice()
+            && only.alt_keys.is_empty()
+        {
+            info!("first run: one Flow-capable device; using it");
+            let k = only.key.clone();
+            break (found, 0, k);
         }
         if !told {
             told = true;
@@ -718,32 +718,32 @@ impl Daemon {
         let Ok(payload) = open_device_frame(&self.key, &dg.bytes) else {
             // Unknown key or failed authentication: silent drop (§4.2, §4.5). If it came from
             // a known peer's address under another key id, surface it (§7.3, §9.8).
-            if let Ok(Some(h)) = FrameHeader::peek(&dg.bytes) {
-                if h.key_id != self.key.key_id {
-                    let ip = dg.from.ip().to_string();
-                    let peer = self
-                        .core
-                        .state
-                        .peers
-                        .iter()
-                        .find(|(_, p)| p.last_ip.as_deref() == Some(ip.as_str()))
-                        .map(|(host, _)| host.clone());
-                    if let Some(host) = peer {
-                        let now = Instant::now();
-                        let hits = self
-                            .other_device_hits
-                            .entry(host.clone())
-                            .or_insert((0, now));
-                        if now.duration_since(hits.1) > OTHER_DEVICE_HOLD {
-                            *hits = (0, now);
+            if let Ok(Some(h)) = FrameHeader::peek(&dg.bytes)
+                && h.key_id != self.key.key_id
+            {
+                let ip = dg.from.ip().to_string();
+                let peer = self
+                    .core
+                    .state
+                    .peers
+                    .iter()
+                    .find(|(_, p)| p.last_ip.as_deref() == Some(ip.as_str()))
+                    .map(|(host, _)| host.clone());
+                if let Some(host) = peer {
+                    let now = Instant::now();
+                    let hits = self
+                        .other_device_hits
+                        .entry(host.clone())
+                        .or_insert((0, now));
+                    if now.duration_since(hits.1) > OTHER_DEVICE_HOLD {
+                        *hits = (0, now);
+                    }
+                    hits.0 += 1;
+                    if hits.0 >= OTHER_DEVICE_FRAMES {
+                        if !self.other_device.contains_key(&host) {
+                            warn!(peer = %host, "peer sends frames for a different device (§7.3)");
                         }
-                        hits.0 += 1;
-                        if hits.0 >= OTHER_DEVICE_FRAMES {
-                            if !self.other_device.contains_key(&host) {
-                                warn!(peer = %host, "peer sends frames for a different device (§7.3)");
-                            }
-                            self.other_device.insert(host, now);
-                        }
+                        self.other_device.insert(host, now);
                     }
                 }
             }

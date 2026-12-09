@@ -363,13 +363,13 @@ impl Core {
             },
         );
         let mut out = vec![Action::Persist];
-        if self.cfg.discovery.ping_adder_on_add {
-            if let Some(a) = self.announce(1, self.cfg.session.advertised_port) {
-                out.push(Action::Udp {
-                    to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
-                    payload: Ping(a).to_bytes(),
-                });
-            }
+        if self.cfg.discovery.ping_adder_on_add
+            && let Some(a) = self.announce(1, self.cfg.session.advertised_port)
+        {
+            out.push(Action::Udp {
+                to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
+                payload: Ping(a).to_bytes(),
+            });
         }
         // Start broadcasting now (CONFIGURED), so round 2 runs promptly.
         self.last_initiate = None;
@@ -613,10 +613,11 @@ impl Core {
                 },
             );
         }
-        if let Some(p) = self.state.peers.get_mut(host) {
-            if p.provisional && sess.is_some_and(|s| s.established) {
-                p.provisional_sessions += 1;
-            }
+        if let Some(p) = self.state.peers.get_mut(host)
+            && p.provisional
+            && sess.is_some_and(|s| s.established)
+        {
+            p.provisional_sessions += 1;
         }
     }
 
@@ -675,11 +676,11 @@ impl Core {
             .arrangement()
             .ok_or("no arrangement received yet")?;
         let mut next = a.with_keyboard_link(on).ok_or("already set that way")?;
-        if let (Some(own), Some(kb)) = (self.own_channel(), self.own_keyboard(&next)) {
-            if let Some(mut c) = next.correction(&self.host_id, own, Some(kb), false) {
-                c.counter = next.counter;
-                next = c;
-            }
+        if let (Some(own), Some(kb)) = (self.own_channel(), self.own_keyboard(&next))
+            && let Some(mut c) = next.correction(&self.host_id, own, Some(kb), false)
+        {
+            c.counter = next.counter;
+            next = c;
         }
         info!(
             counter = next.counter,
@@ -716,11 +717,11 @@ impl Core {
                 slot,
             });
         }
-        if let (Some(own), Some(k)) = (self.own_channel(), self.own_keyboard(&next)) {
-            if let Some(mut c) = next.correction(&self.host_id, own, Some(k), false) {
-                c.counter = next.counter;
-                next = c;
-            }
+        if let (Some(own), Some(k)) = (self.own_channel(), self.own_keyboard(&next))
+            && let Some(mut c) = next.correction(&self.host_id, own, Some(k), false)
+        {
+            c.counter = next.counter;
+            next = c;
         }
         info!(counter = next.counter, keyboard = %crate::keyboards::display_name(&kb), "pushing linked keyboard (§7.7.1)");
         self.push_edit(next)
@@ -805,25 +806,24 @@ impl Core {
                     p.slot = a.slots[i].channel;
                 }
             }
-            if need_push {
-                if let Some(own) = self.own_channel() {
-                    if let Some(c) = a.correction(
-                        &self.host_id,
-                        own,
-                        self.own_keyboard(a),
-                        !self.cfg.policy.allow_sharing,
-                    ) {
-                        info!(
-                            counter = c.counter,
-                            "pushing corrected arrangement (§5.6.4)"
-                        );
-                        self.state.set_arrangement(&c);
-                        out.push(Action::PushSettings {
-                            host: host.to_owned(),
-                            arrangement: c,
-                        });
-                    }
-                }
+            if need_push
+                && let Some(own) = self.own_channel()
+                && let Some(c) = a.correction(
+                    &self.host_id,
+                    own,
+                    self.own_keyboard(a),
+                    !self.cfg.policy.allow_sharing,
+                )
+            {
+                info!(
+                    counter = c.counter,
+                    "pushing corrected arrangement (§5.6.4)"
+                );
+                self.state.set_arrangement(&c);
+                out.push(Action::PushSettings {
+                    host: host.to_owned(),
+                    arrangement: c,
+                });
             }
             return out;
         }

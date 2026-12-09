@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use linflow_ipc::settings::SettingValue;
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant;
 
 use linflow_proto::arrangement::{LAYOUT_HORIZONTAL, LAYOUT_VERTICAL, Layout};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -170,7 +170,7 @@ impl Iface {
         Self::wait(answer).await
     }
 
-    async fn get_settings(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
+    async fn get_settings(&self) -> fdo::Result<HashMap<String, OwnedVariant>> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::GetSettings { reply })?;
         let all = Self::wait(answer).await?;
@@ -180,7 +180,10 @@ impl Iface {
             .collect())
     }
 
-    async fn set_settings(&self, changes: HashMap<String, OwnedValue>) -> fdo::Result<Vec<String>> {
+    async fn set_settings(
+        &self,
+        changes: HashMap<String, OwnedVariant>,
+    ) -> fdo::Result<Vec<String>> {
         let changes = changes
             .into_iter()
             .map(|(k, v)| match SettingValue::from_value(&v) {
@@ -237,15 +240,15 @@ async fn serve_as(
     cmd: mpsc::UnboundedSender<Command>,
     name: &str,
 ) -> anyhow::Result<zbus::Connection> {
-    let conn = zbus::connection::Builder::session()?
-        .name(name.to_owned())?
+    let conn = zbus::connection::Builder::session()
+        .name(name.to_owned())
         .serve_at(
             OBJECT_PATH,
             Iface {
                 rx: rx.clone(),
                 cmd,
             },
-        )?
+        )
         .build()
         .await
         .with_context(|| format!("owning {name} on the session bus"))?;
@@ -356,7 +359,6 @@ mod tests {
         let client = zbus::Connection::session().await.unwrap();
         let proxy = LinflowProxy::builder(&client)
             .destination(name.as_str())
-            .unwrap()
             .build()
             .await
             .unwrap();

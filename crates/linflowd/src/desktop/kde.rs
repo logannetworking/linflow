@@ -168,8 +168,8 @@ impl Kde {
     ) -> anyhow::Result<Self> {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let moved = Arc::new(Notify::new());
-        let conn = zbus::connection::Builder::session()?
-            .name(BUS_NAME)?
+        let conn = zbus::connection::Builder::session()
+            .name(BUS_NAME)
             .serve_at(
                 OBJ_PATH,
                 Svc {
@@ -177,7 +177,7 @@ impl Kde {
                     cursor_moved: moved.clone(),
                     kwin: Mutex::new(None),
                 },
-            )?
+            )
             .build()
             .await
             .context("D-Bus session connection")?;

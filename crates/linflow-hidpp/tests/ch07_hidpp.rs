@@ -630,10 +630,11 @@ fn sec_7_6_2_shorter_name_nul_padded_when_length_kept() {
 fn sec_7_6_2_reply_echo_checked() {
     fn wrong_slot(req: &[u8]) -> Vec<Vec<u8>> {
         let mut r = sim_slots(req);
-        if let Some(rep) = r.first_mut() {
-            if rep[2] == 0x0b && matches!(rep[3] >> 4, 1 | 3) {
-                rep[4] = rep[4].wrapping_add(1);
-            }
+        if let Some(rep) = r.first_mut()
+            && rep[2] == 0x0b
+            && matches!(rep[3] >> 4, 1 | 3)
+        {
+            rep[4] = rep[4].wrapping_add(1);
         }
         r
     }

@@ -69,10 +69,10 @@ pub fn load(path: &Path, identity: DeviceIdentity) -> anyhow::Result<Option<Devi
 
 /// Atomically write the key (tmp 0600 + fsync + rename) if it differs from what is stored.
 pub fn store(path: &Path, key: &DeviceKey) -> anyhow::Result<()> {
-    if let Ok(Some(old)) = load(path, key.identity) {
-        if old.key_equals(key.bytes_for_local_cache()) {
-            return Ok(());
-        }
+    if let Ok(Some(old)) = load(path, key.identity)
+        && old.key_equals(key.bytes_for_local_cache())
+    {
+        return Ok(());
     }
     let dir = path.parent().context("key path has no parent")?;
     fs::create_dir_all(dir)?;
