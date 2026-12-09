@@ -206,8 +206,9 @@ async fn listen(cfg: &config::Config, secs: u64) -> anyhow::Result<()> {
         !found.is_empty(),
         "no Flow device on this host: switch the mouse here and retry"
     );
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let _disc = net::Discovery::start(cfg.network.interface.clone(), tx)?;
+    let (tx, mut rx) = mpsc::channel(net::QUEUE);
+    let filter = std::sync::Arc::new(net::Filter::any_key());
+    let _disc = net::Discovery::start(cfg.network.interface.clone(), filter, tx)?;
     println!("listening {secs}s on UDP 59870/59871 (sending nothing)…");
     let end = tokio::time::Instant::now() + Duration::from_secs(secs);
     let (mut ok, mut other) = (0u32, 0u32);

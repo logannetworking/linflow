@@ -29,7 +29,7 @@ use crate::desktop::kde::Kde;
 use crate::device::{DeviceManager, Found, key_for};
 use crate::flow::{EdgeCtx, Flow, FlowAction};
 use crate::keycache;
-use crate::net::{Datagram, Discovery};
+use crate::net::{self, Datagram, Discovery, Filter};
 use crate::session::{self, SessCmd, SessEvent, SessionParams};
 use crate::settings;
 use crate::state::State;
@@ -189,6 +189,8 @@ struct Daemon {
     key: Arc<DeviceKey>,
     dm: DeviceManager,
     disc: Discovery,
+    /// What the UDP receive tasks admit (review 2026-12-08 H2).
+    filter: Arc<Filter>,
     desktop: Option<Kde>,
     sessions: HashMap<String, mpsc::UnboundedSender<SessCmd>>,
     sess_tx: mpsc::UnboundedSender<(String, SessEvent)>,
@@ -247,8 +249,9 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     };
 
     let dm = DeviceManager::spawn(cfg.device.clone());
-    let (udp_tx, mut udp_rx) = mpsc::unbounded_channel::<Datagram>();
-    let disc = Discovery::start(cfg.network.interface.clone(), udp_tx)?;
+    let (udp_tx, mut udp_rx) = mpsc::channel::<Datagram>(net::QUEUE);
+    let filter = Arc::new(Filter::default());
+    let disc = Discovery::start(cfg.network.interface.clone(), filter.clone(), udp_tx)?;
 
     // Fast path (local policy): saved device + cached key → start without the mouse here.
     let kc_path = keycache::path();
@@ -284,7 +287,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             (Arc::new(k), None)
         }
         None => {
-            let (found, idx, key) = select_device(&dm, &state, &mut udp_rx).await?;
+            let (found, idx, key) = select_device(&dm, &state, &filter, &mut udp_rx).await?;
             let f = found
                 .into_iter()
                 .nth(idx)
@@ -293,6 +296,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         }
     };
     state.device = Some(key.identity.into());
+    filter.set_keys([key.key_id]);
     let wpid = (key.identity.devid & 0xFFFF) as u16;
 
     let core = Core::new(cfg.clone(), state, host_id, key.identity);
@@ -319,6 +323,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         key,
         dm,
         disc,
+        filter,
         desktop,
         sessions: HashMap::new(),
         sess_tx,
@@ -344,6 +349,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         link_tx,
         watched_node: None,
     };
+    d.refresh_peer_ips();
     d.publish();
     if let Some(f) = ready {
         d.on_device_ready(f).await?;
@@ -466,7 +472,8 @@ pub fn reexec() -> anyhow::Error {
 async fn select_device(
     dm: &DeviceManager,
     state: &State,
-    udp_rx: &mut mpsc::UnboundedReceiver<Datagram>,
+    filter: &Filter,
+    udp_rx: &mut mpsc::Receiver<Datagram>,
 ) -> anyhow::Result<(Vec<Found>, usize, Arc<DeviceKey>)> {
     let mut told = false;
     Ok(loop {
@@ -500,6 +507,13 @@ async fn select_device(
                  shared (open \"add a computer\" on the other machine)"
             );
         }
+        // Admit frames under any candidate's key while waiting for one (H2 filter).
+        filter.set_keys(
+            found
+                .iter()
+                .flat_map(|f| std::iter::once(&f.key).chain(f.alt_keys.iter()))
+                .map(|k| k.key_id),
+        );
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut hit = None;
         while hit.is_none() {
@@ -569,6 +583,7 @@ impl Daemon {
                     if let Err(e) = self.core.state.save(&State::path()) {
                         warn!("saving state: {e:#}");
                     }
+                    self.refresh_peer_ips();
                 }
             }
         }
@@ -1038,6 +1053,18 @@ impl Daemon {
         }
     }
 
+    /// Known peers' addresses, so the UDP filter still admits a peer that uses another device
+    /// (§7.3 report in `on_datagram`).
+    fn refresh_peer_ips(&self) {
+        self.filter.set_peer_ips(
+            self.core
+                .state
+                .peers
+                .values()
+                .filter_map(|p| p.last_ip.as_deref()?.parse().ok()),
+        );
+    }
+
     async fn on_device_ready(&mut self, f: Found) -> anyhow::Result<()> {
         self.watch_link(&f.node, f.device_index);
         let fresh = std::iter::once(&f.key)
@@ -1055,6 +1082,7 @@ impl Daemon {
                 "device key differs from the cached one; using the device's (restart to apply to open sessions)"
             );
             self.key = fresh.clone();
+            self.filter.set_keys([self.key.key_id]);
         }
         if let Err(e) = keycache::store(&self.kc_path, &self.key) {
             warn!("could not cache the device key: {e:#}");
