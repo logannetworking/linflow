@@ -1,6 +1,6 @@
 # ufw application profile for linflowd. Install:
 #   sudo install -Dm644 dist/ufw-linflow /etc/ufw/applications.d/linflow
-#   sudo ufw allow linflow     (the Arch package does this on install)
+#   sudo ufw allow linflow
 # Ports: spec ch. 4 (UDP 59870 broadcast, 59871 unicast discovery) and ch. 3 (TCP 59869 sessions).
 
 [linflow]
