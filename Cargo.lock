@@ -2797,7 +2797,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
 name = "linflow-gui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -2815,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "linflow-hidpp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "linflow-testvectors",
  "rustix 1.1.6",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "linflow-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "zbus 6.6.0",
@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "linflow-proto"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2851,7 +2851,7 @@ dependencies = [
 
 [[package]]
 name = "linflow-testvectors"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hex",
  "serde_json",
@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "linflowd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
