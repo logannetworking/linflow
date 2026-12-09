@@ -140,6 +140,7 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_vertical(v.vertical);
     w.set_can_rearrange(v.can_rearrange);
     w.set_remove_other(v.remove_other.clone().unwrap_or_default().into());
+    w.set_remove_other_offline(v.remove_other_offline);
     w.set_ctrl_required(v.ctrl_required);
     w.set_keyboard_link(v.keyboard_link);
     w.set_kb_names(model(
@@ -475,13 +476,11 @@ fn main() -> anyhow::Result<()> {
     window.on_remove_from_flow({
         let weak = window.as_weak();
         let rt = rt.handle().clone();
-        move || {
-            let Some(other) = weak.upgrade().map(|w| w.get_remove_other().to_string()) else {
-                return;
-            };
+        move |target| {
+            let target = target.to_string();
             let weak = weak.clone();
             rt.spawn(async move {
-                let res = client::remove_computer(&other).await;
+                let res = client::remove_computer(&target).await;
                 let _ = weak.upgrade_in_event_loop(move |w| match res {
                     Ok(()) => w.set_action_error("".into()),
                     Err(e) => w.set_action_error(format!("Not removed: {e}").into()),

@@ -732,6 +732,8 @@ impl Core {
     /// the same thing: push the removal form to the other computer, as a native removing
     /// peer does (§8.8 [CONFIRMED]), then close the session and forget it. The other computer
     /// is re-added only through a new add round, like a host that removed us (local policy).
+    /// If it is offline nothing can reach it: forget it locally, and it keeps listing this
+    /// computer until the user removes it there (§8.7; a late removal push is §8.8 [OPEN]).
     pub fn remove_computer(&mut self, host: &str) -> Result<Vec<Action>, String> {
         let a = self
             .state
@@ -750,21 +752,19 @@ impl Core {
             .find(|h| **h != self.host_id)
             .map(|h| (*h).to_owned())
             .ok_or("this computer is not in the arrangement")?;
-        if !self.sessions.get(&other).is_some_and(|s| s.present) {
-            return Err(format!(
-                "{other} isn't connected; connect it first, or remove the computer in Options+ there"
-            ));
-        }
-        info!(peer = %other, removed = %host, counter = next.counter, "removing a computer: pushing the removal form (§8.8)");
+        let online = self.sessions.get(&other).is_some_and(|s| s.present);
         self.state.set_arrangement(&next);
         self.state.removed_by.insert(other.clone());
-        let mut out = vec![
-            Action::ArrangementChanged,
-            Action::PushSettings {
+        let mut out = vec![Action::ArrangementChanged];
+        if online {
+            info!(peer = %other, removed = %host, counter = next.counter, "removing a computer: pushing the removal form (§8.8)");
+            out.push(Action::PushSettings {
                 host: other.clone(),
                 arrangement: next,
-            },
-        ];
+            });
+        } else {
+            warn!(peer = %other, removed = %host, "removing a computer while it is offline: forgotten here only; remove this computer in Options+ there too (§8.7)");
+        }
         out.extend(self.forget_peer(&other));
         Ok(out)
     }
@@ -1203,13 +1203,20 @@ mod tests {
         }
     }
 
+    /// Offline: nothing to push to; forgotten locally (§8.7).
     #[test]
-    fn remove_computer_needs_a_connected_peer() {
+    fn remove_computer_offline_forgets_locally() {
         let (mut c, now) = added_and_connected();
         c.on_settings("hostA", &settings("present"));
         c.on_session_down("hostA", now);
-        assert!(c.remove_computer("hostA").is_err());
-        assert!(c.configured());
+        let acts = c.remove_computer("hostA").unwrap();
+        assert!(
+            !acts
+                .iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
+        assert!(!c.configured());
+        assert!(c.state.removed_by.contains("hostA"));
     }
 
     #[test]

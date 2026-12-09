@@ -79,6 +79,27 @@ global Theme {
     out property <color> idle: dark ? #6b778c : #8a96a8;
     out property <color> warn-bg: dark ? #3a2f17 : #fff4dc;
     out property <color> warn-border: dark ? #c48a1c : #e0a325;
+    out property <color> danger: dark ? #e5534b : #c93c37;
+    out property <color> danger-hover: dark ? #f06a62 : #b0302c;
+}
+
+// A button for destructive actions: std-widgets' Button has no danger style.
+component DangerButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    min-width: label.preferred-width + (28px * Theme.zoom);
+    min-height: label.preferred-height + (14px * Theme.zoom);
+    border-radius: (6px * Theme.zoom);
+    background: touch.has-hover ? Theme.danger-hover : Theme.danger;
+    label := Text {
+        text: root.text;
+        color: #ffffff;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 component NavItem inherits Rectangle {
@@ -116,6 +137,9 @@ component Computer inherits Rectangle {
     // offset from the press point is the step, not the total.
     callback dragged(length, length);
     callback dropped();
+    // "" = removal offered; otherwise why it isn't (shown greyed in the menu).
+    in property <string> remove-blocked;
+    callback remove-requested();
     width: (220px * Theme.zoom);
     height: (118px * Theme.zoom);
     border-radius: (8px * Theme.zoom);
@@ -145,6 +169,7 @@ component Computer inherits Rectangle {
         spacing: (3px * Theme.zoom);
         HorizontalLayout {
             spacing: (6px * Theme.zoom);
+            padding-right: (22px * Theme.zoom); // room for the ⋮ button
             Text {
                 text: data.name;
                 font-size: (15px * Theme.zoom);
@@ -184,6 +209,86 @@ component Computer inherits Rectangle {
                 font-size: (12px * Theme.zoom);
                 font-weight: data.has-mouse ? 600 : 400;
                 color: data.has-mouse ? Theme.accent : Theme.text;
+            }
+        }
+    }
+    // ⋮ menu, top right.
+    more := Rectangle {
+        x: parent.width - self.width - (6px * Theme.zoom);
+        y: (6px * Theme.zoom);
+        width: (24px * Theme.zoom);
+        height: (24px * Theme.zoom);
+        border-radius: (6px * Theme.zoom);
+        background: more-touch.has-hover ? Theme.nav-hover : transparent;
+        accessible-role: button;
+        accessible-label: "More actions for " + data.name;
+        VerticalLayout {
+            alignment: center;
+            spacing: (2px * Theme.zoom);
+            for _ in 3: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: (3px * Theme.zoom);
+                    height: (3px * Theme.zoom);
+                    border-radius: (1.5px * Theme.zoom);
+                    background: Theme.muted;
+                }
+            }
+        }
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { menu.show(); }
+        }
+    }
+    menu := PopupWindow {
+        x: more.x + more.width - (200px * Theme.zoom);
+        y: more.y + more.height + (2px * Theme.zoom);
+        width: (200px * Theme.zoom);
+        Rectangle {
+            border-radius: (8px * Theme.zoom);
+            border-width: (1px * Theme.zoom);
+            border-color: Theme.border;
+            background: Theme.panel;
+            drop-shadow-blur: (10px * Theme.zoom);
+            drop-shadow-color: #00000040;
+            VerticalLayout {
+                padding: (4px * Theme.zoom);
+                Rectangle {
+                    height: item.preferred-height;
+                    border-radius: (5px * Theme.zoom);
+                    background: remove-touch.has-hover && root.remove-blocked == "" ? Theme.nav-hover : transparent;
+                    item := VerticalLayout {
+                        padding: (8px * Theme.zoom);
+                        spacing: (2px * Theme.zoom);
+                        HorizontalLayout {
+                            spacing: (8px * Theme.zoom);
+                            Path {
+                                width: (14px * Theme.zoom);
+                                height: (14px * Theme.zoom);
+                                viewbox-width: 16;
+                                viewbox-height: 16;
+                                commands: "M2 4 L14 4 M6 4 L6 2.5 L10 2.5 L10 4 M3.5 4 L4.5 14 L11.5 14 L12.5 4 M6.5 6.5 L6.5 11.5 M9.5 6.5 L9.5 11.5";
+                                stroke: root.remove-blocked == "" ? Theme.danger : Theme.idle;
+                                stroke-width: (1.4px * Theme.zoom);
+                            }
+                            Text {
+                                text: "Remove from Flow…";
+                                color: root.remove-blocked == "" ? Theme.danger : Theme.idle;
+                            }
+                        }
+                        if root.remove-blocked != "": Text {
+                            text: root.remove-blocked;
+                            font-size: (11px * Theme.zoom);
+                            wrap: word-wrap;
+                            color: Theme.muted;
+                        }
+                    }
+                    remove-touch := TouchArea {
+                        enabled: root.remove-blocked == "";
+                        mouse-cursor: root.remove-blocked == "" ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => { root.remove-requested(); }
+                    }
+                }
             }
         }
     }
@@ -253,7 +358,9 @@ component ArrangementArea inherits Rectangle {
     in property <bool> vertical;
     in property <bool> can-rearrange;
     in property <bool> ctrl-required;
+    in property <string> remove-blocked;
     callback dropped(int, float, float);
+    callback remove-requested(ComputerBox);
     property <length> bw: (220px * Theme.zoom);
     property <length> bh: (118px * Theme.zoom);
     property <length> gap: (56px * Theme.zoom);
@@ -292,6 +399,8 @@ component ArrangementArea inherits Rectangle {
     for b[i] in root.boxes: Computer {
         data: b;
         draggable: root.can-rearrange;
+        remove-blocked: root.remove-blocked;
+        remove-requested => { root.remove-requested(b); }
         x: (root.vertical ? root.ox : root.ox + i * (root.bw + root.gap)) + (root.drag-index == i ? root.dx : 0);
         y: (root.vertical ? root.oy + i * (root.bh + root.gap) : root.oy) + (root.drag-index == i ? root.dy : 0);
         opacity: root.drag-index == i ? 0.85 : 1.0;
@@ -480,8 +589,12 @@ export component MainWindow inherits Window {
     callback start-add();
     // The other computer of a two-computer group while online ("" = can't remove, §8.8).
     in property <string> remove-other;
+    in property <bool> remove-other-offline;
     in-out property <bool> confirm-remove;
-    callback remove-from-flow();
+    // The computer chosen in its ⋮ menu.
+    in-out property <string> remove-target;
+    in-out property <bool> remove-target-is-us;
+    callback remove-from-flow(string);
     // Seconds left in add mode, 0 when off.
     in-out property <int> adding-left;
     // Online computers when add mode started; one more ends the countdown.
@@ -585,15 +698,15 @@ export component MainWindow inherits Window {
                     color: Theme.muted;
                 }
                 if root.daemon-up: HorizontalLayout {
+                    // A layout in a plain Rectangle fills it unless sized: keep it to its buttons.
+                    width: self.preferred-width;
+                    height: self.preferred-height;
                     x: parent.width - self.width - (8px * Theme.zoom);
                     y: (6px * Theme.zoom);
                     spacing: (6px * Theme.zoom);
-                    if root.remove-other != "": Button {
-                        text: "Remove from Flow…";
-                        clicked => { root.confirm-remove = true; }
-                    }
                     Button {
                         text: root.adding-left > 0 ? "Looking for computers… " + root.adding-left + " s" : "Add a computer";
+                        primary: true;
                         enabled: root.adding-left == 0;
                         clicked => { root.start-add(); }
                     }
@@ -620,7 +733,14 @@ export component MainWindow inherits Window {
                     vertical: root.vertical;
                     can-rearrange: root.can-rearrange;
                     ctrl-required: root.ctrl-required;
+                    remove-blocked: root.remove-other != "" ? ""
+                        : "Groups of three or more: remove it in Options+.";
                     dropped(i, dx, dy) => { root.box-dropped(i, dx, dy); }
+                    remove-requested(b) => {
+                        root.remove-target = b.name;
+                        root.remove-target-is-us = b.is-us;
+                        root.confirm-remove = true;
+                    }
                 }
             }
 
@@ -975,13 +1095,15 @@ export component MainWindow inherits Window {
                 padding: (18px * Theme.zoom);
                 spacing: (10px * Theme.zoom);
                 Text {
-                    text: "Remove from Flow?";
+                    text: root.remove-target-is-us ? "Remove this computer from Flow?" : "Remove " + root.remove-target + " from Flow?";
                     font-weight: 600;
                     font-size: (15px * Theme.zoom);
                     color: Theme.text;
                 }
                 Text {
-                    text: "This ends the Flow group of this computer and " + root.remove-other + ", on both computers. The mouse stays where it is. To use Flow again, add a computer again.";
+                    text: root.remove-other-offline
+                        ? root.remove-other + " is offline, so it can't be told. linflow forgets it here; it keeps listing this computer until you remove it in Options+ there. To use Flow again, add a computer again."
+                        : "This ends the Flow group of this computer and " + root.remove-other + ", on both computers. The mouse stays where it is. To use Flow again, add a computer again.";
                     wrap: word-wrap;
                     color: Theme.muted;
                 }
@@ -992,12 +1114,11 @@ export component MainWindow inherits Window {
                         text: "Cancel";
                         clicked => { root.confirm-remove = false; }
                     }
-                    Button {
+                    DangerButton {
                         text: "Remove";
-                        primary: true;
                         clicked => {
                             root.confirm-remove = false;
-                            root.remove-from-flow();
+                            root.remove-from-flow(root.remove-target);
                         }
                     }
                 }

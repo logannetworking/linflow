@@ -155,9 +155,11 @@ identifier, but they do contain computer names and IP addresses.
 
 ## Removing this computer from Flow
 
-In a group of two, click **Remove from Flow…** in the linflow window while the other computer
-is connected. This ends the group on both computers. In larger groups, remove it in Options+
-on another computer. Either way, linflow then goes quiet until you add a computer again.
+In a group of two, open the **⋮** menu on either computer in the linflow window and choose
+**Remove from Flow…**. If the other computer is connected, this ends the group on both
+computers. If it is offline, linflow only forgets it here; remove this computer in Options+
+on that computer too. In larger groups, remove it in Options+ on another computer. Either way,
+linflow then goes quiet until you add a computer again.
 
 ## Uninstall
 
