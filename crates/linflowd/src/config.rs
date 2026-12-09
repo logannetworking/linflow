@@ -142,7 +142,7 @@ pub struct PolicyConfig {
     /// the read-back guards it.
     pub shorter_slot_name: ShorterSlotName,
     /// Report our own keyboard slot in our arrangement entry when we push it (local policy).
-    /// A macOS peer never filled it in itself.
+    /// Some peers never fill it in themselves (spec §6.9).
     pub assert_keyboard_channel: bool,
     /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
     /// visible effect [OPEN]).

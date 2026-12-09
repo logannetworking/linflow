@@ -297,7 +297,7 @@ impl Core {
                 }
                 // Add mode started here (local policy, experiment): a flag-1 Beacon answering
                 // our flag-1 InitiateDiscovery adds its sender, as a flag-1 Ping does (§8.4).
-                // Seen live: a macOS peer placed us in its arrangement after our Pings but
+                // Seen live: a peer placed us in its arrangement after our Pings but
                 // never sent a Ping or dialed, so without this no session ever starts.
                 if b.flag == 1 && self.adding(now) && !self.state.peers.contains_key(&b.host_id) {
                     out.extend(self.maybe_add(b, ip, now, unix));

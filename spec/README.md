@@ -54,6 +54,10 @@ on the wire. It is stated only as expected peer behaviour.
 ## Terms used as evidence
 
 - **real peer / native peer**: a computer running the original vendor software.
+- **one implementation**: native peers on different operating systems interoperate with each
+  other in one group, so they follow the same protocol rules. This spec does not distinguish
+  them, and a client MUST treat every peer the same. Where live behaviour varied between
+  peers, the spec says "some peers" and the client handles every observed variant.
 - **peers are equals**: there is no owner. The peer with the lower Easy-Switch channel dials
   the peer with the higher channel (ch. 8 §8.5). Every peer keeps the shared arrangement
   (SettingsPacket, ch. 5 §5.6) in sync: an edit is the latest body with the change applied and

@@ -224,8 +224,8 @@ identifier  = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
 
 Flow moves a shared device between computers by **switching the device's Easy-Switch host
 slot**. It does not tunnel pointer motion over the LAN. Once switched, the device sends native
-HID input to the target host's own receiver. [CONFIRMED: live; Linux→Windows and
-Windows→Linux crossings]
+HID input to the target host's own receiver. [CONFIRMED: live; crossings in both
+directions]
 
 **Channel numbering.** A Flow "channel" (the `channel` field in discovery and Settings packets,
 ch. 4–5, and the target of `SetCurrentHostPacket`, ch. 6) is the device's **0-based 0x1814 host
@@ -421,7 +421,7 @@ record:
 ```
 
 [INFERRED: static; the request is the exact inverse of the fn 7 response] [OPEN: live
-acceptance of fn 8 and its visible effect. The OS type a Windows peer shows for a Linux host
+acceptance of fn 8 and its visible effect. The OS type a native peer shows for a Linux host
 was still "Windows"/generic after the name was fixed. It is unproven whether that label comes
 from this record or from somewhere else, such as a peer-side default]
 
@@ -446,7 +446,7 @@ host ("keyboard link" in the Settings flags, ch. 5).
 
 - This coupling is **local to the host doing the switching**. That host sends 0x1814 fn 1 to
   the mouse, then to the keyboard. There is no HID++ "follow" feature on the device and no extra
-  LAN message. [CONFIRMED: live; a Windows peer moved both devices to the Linux slot with no
+  LAN message. [CONFIRMED: live; a native peer moved both devices to the Linux slot with no
   packet from Linux]
 - So a client that flows out MUST, when keyboard link is on, send 0x1814 fn 1 to **each**
   coupled device. Send it to the mouse (lead device) first, then the keyboard. [CONFIRMED: live;

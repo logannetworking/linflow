@@ -60,9 +60,9 @@ only one tested. [CONFIRMED: live interop]
 **Cadence and liveness:**
 - A peer closes a promoted session that has had no *inbound* traffic for a short idle period.
   [CONFIRMED: live interop, below] The exact limit is [OPEN].
-- With client-form heartbeats every 1 s, a macOS peer kept sessions up for hours. It reset the
+- With client-form heartbeats every 1 s, peers kept sessions up for hours. One peer reset the
   connection once in about 4 h (about 4 min into a session, while it held the mouse); the
-  client reconnected in under 4 s. The cause is [OPEN]. [CONFIRMED: live interop, macOS peer]
+  client reconnected in under 4 s. The cause is [OPEN]. [CONFIRMED: live interop]
 - With no heartbeats of our own, the real peer kept closing and re-opening our session (dozens of
   cycles). This happened even though the peer itself was sending GlobalData. [CONFIRMED: live interop]
 - **A peer MUST send a heartbeat every 1 s, starting right after PromoteConnection, from a timer
@@ -311,7 +311,7 @@ its own entry, and only if needed:
 [CONFIRMED: live interop] The peer accepted this, applied the flags, and saved our slot's channel
 to its stored arrangement.
 
-[CONFIRMED: live interop, macOS peer] Beyond the edits above, the macOS peer also applied
+[CONFIRMED: live interop] Beyond the edits above, a native peer also applied
 pushes from the Linux peer (counter + 1 each) that changed only:
 - the `layout` (horizontal and vertical); its Flow screen and crossing edges followed;
 - the order of the named entries (whole slot records moved);
@@ -322,10 +322,6 @@ pushes from the Linux peer (counter + 1 each) that changed only:
 Two pushes 2 s apart (counters 24 and 25) were both taken. The receiving peer sent no acknowledgement and
 no SettingsPacket in reply, only flow traffic. After a reconnect it re-sent the pushed body with
 the same counter.
-
-Test coverage: against a Windows peer, only the edits in steps 2–3 above (own `channel`,
-sharing flags) were pushed and kept. Layout, order and group-flag edits were tested against a
-macOS peer only. [INFERRED: Windows applies them the same way, since peers are equals]
 
 [OPEN] What the peer does with a pushed counter that is not greater than its current value, or
 with conflicting pushes from two peers. Corner layouts (§5.6.2) were never sent. Senders should

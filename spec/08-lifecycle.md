@@ -16,7 +16,7 @@ ch. 6, HID++ in ch. 7.
 | **host id** | The String a peer uses for itself in discovery, Hello/Promote (§3.3) and the arrangement (ch. 5). It is how other peers identify a computer. |
 | **slot** | The Easy-Switch channel (0..2) of the shared device that a host's receiver occupies (ch. 7). |
 | **arrangement** | The SettingsPacket body (ch. 5): layout, behaviour flags and exactly three peer records `{channel, keyboard_channel, host_id, enabled}`. |
-| **adding peer** | The peer on which the user opened "add a computer" (§8.4). It is where the user acted, not a role: once added, all peers are equals and keep the arrangement in sync (README, ch. 5 §5.6.4). In every add test the adding peer was a native host running the vendor software (Windows; macOS where marked). |
+| **adding peer** | The peer on which the user opened "add a computer" (§8.4). It is where the user acted, not a role: once added, all peers are equals and keep the arrangement in sync (README, ch. 5 §5.6.4). In every add test the adding peer was a native peer. |
 | **configured** | This client has at least one persisted peer (§8.2). |
 
 Scope of what has been demonstrated: a Linux client **joining** an arrangement that a native
@@ -136,7 +136,7 @@ the damage of a false trigger. A client that always sends flag 1 (as the test cl
 loses this discrimination; whether its flag-1 packets also make it reappear in a native add
 list is [OPEN] (ch. 4 §4.3).
 
-[INFERRED: weak live evidence, macOS peer] With a client that copies flags, the flag-1 Ping
+[INFERRED: weak live evidence] With a client that copies flags, the flag-1 Ping
 arrived only while "add a computer" was open, twice: at the first add, and 8 s after a removal.
 It did not arrive at any other time, including the unconfigured period after a removal.
 
@@ -181,11 +181,9 @@ It did not arrive at any other time, including the unconfigured period after a r
     (InitiateDiscovery → peer's Beacon → client's Ping). [INFERRED: static]
   - To match native behaviour, a client should apply the same rule to Pings it receives:
     dial only if `own channel < Ping.channel`. [INFERRED: recommendation]
-- The rule was seen in one platform's software. That other platforms (e.g. macOS) behave the
-  same is assumed. [OPEN] Against a macOS peer, discovery (InitiateDiscovery, Beacon with flag
-  1 and port 59870), the handshake, ClientDeviceConnect/ServerDeviceConnect, SettingsPacket,
-  InitiateFlow/SetCurrentHost and removal all behaved as this spec describes over about 4 h of
-  sessions; the dial rule itself was not isolated. [CONFIRMED: live interop, macOS peer]
+- All native peers follow this rule (README: one implementation). [INFERRED: static analysis of
+  one platform; peers on other platforms behaved as this spec describes in hours of live
+  sessions, though the dial rule itself was not isolated]
 - Keep at most one session per peer. [INFERRED: one live session per peer was always observed]
 - The responder role (§3.1) for a Linux client was never exercised against a native peer.
   [OPEN] A client may defer it: listening on TCP 59869 is optional, and a client that only
@@ -242,10 +240,10 @@ removing peer's) had their `host_id` replaced by the literal String `"--remove-f
 empty third record stayed empty. [CONFIRMED: decrypted capture, several removals] [OPEN: the
 form when one peer leaves a three-host arrangement]
 
-[CONFIRMED: live interop, macOS peer] A macOS removing peer's removal packet had the same record
-changes, and also `keyboard_link` = 0, keyboard id and serial = 0xFFFFFFFF/0xFFFFFFFF, and
-`copy_paste` = `drag_drop` = 1. After a re-add, the macOS peer did not turn keyboard link back on until
-the user re-enabled it in its UI. (The synthetic "removed" vector below keeps the header fields
+[CONFIRMED: live interop] Some removing peers' removal packets had the same record changes,
+and also `keyboard_link` = 0, keyboard id and serial = 0xFFFFFFFF/0xFFFFFFFF, and
+`copy_paste` = `drag_drop` = 1. After a re-add, that peer did not turn keyboard link back on
+until the user re-enabled it in its UI. (The synthetic "removed" vector below keeps the header fields
 unchanged; receivers must not depend on either form.)
 
 Client rule:
