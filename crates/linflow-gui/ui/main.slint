@@ -693,7 +693,7 @@ export component MainWindow inherits Window {
                         note: "";
                         info-urgent: true;
                         info-title: "Changes every computer";
-                        info: "This is a Flow group setting: switching it here also changes it on the other computers, including the Mac.";
+                        info: "This is a Flow group setting: switching it here also changes it on every other computer in the group.";
                         Switch {
                             checked <=> root.keyboard-link;
                             enabled: root.daemon-up && root.boxes.length >= 2;
@@ -721,7 +721,7 @@ export component MainWindow inherits Window {
                         note: "";
                         info-urgent: true;
                         info-title: "Changes every computer";
-                        info: "This is a Flow group setting: switching it here also changes it on the other computers, including the Mac.";
+                        info: "This is a Flow group setting: switching it here also changes it on every other computer in the group.";
                         Switch {
                             checked <=> root.ctrl-required;
                             enabled: root.daemon-up && root.boxes.length >= 2;

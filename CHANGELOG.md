@@ -1,0 +1,28 @@
+<!-- SPDX-FileCopyrightText: The linflow contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# Changelog
+
+All notable changes to linflow. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0]
+
+First release.
+
+### Added
+
+- Join an existing Flow group, or add this computer from linflow.
+- Cross screen edges in both directions; the linked keyboard follows the mouse.
+- Shared group settings, synced with Options+: arrangement (order and layout), hold Ctrl to
+  cross, keyboard link and the linked keyboard.
+- Keyboard picker listing keyboards seen on this computer by name, filtered to keyboards that
+  can be linked.
+- KDE Plasma 6 (Wayland) desktop backend.
+- Settings window and tray icon, start at login.
+- Arch Linux package, systemd user service, udev rule, ufw and firewalld profiles.
+
+[Unreleased]: https://github.com/logannetworking/linflow/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/logannetworking/linflow/releases/tag/v1.0.0

@@ -269,7 +269,7 @@ async fn listen(cfg: &config::Config, secs: u64) -> anyhow::Result<()> {
     }
     println!("decrypted {ok} datagram(s), {other} other");
     if ok > 0 {
-        println!("OK: the device key matches your peer's (M2 key check passed).");
+        println!("OK: the device key matches your peer's.");
     }
     Ok(())
 }
