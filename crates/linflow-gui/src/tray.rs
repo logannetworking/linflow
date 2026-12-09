@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! StatusNotifierItem tray icon (KDE Plasma's system tray). Click opens the window; the menu
 //! shows the one-line summary, Open, Start/Restart the service, Start at login and Quit.
 

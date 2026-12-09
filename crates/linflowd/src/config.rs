@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! User configuration: `$XDG_CONFIG_HOME/linflow/config.toml`. Owned by the daemon: written
 //! (non-default values only, so new spec-tested defaults reach users) when settings change
 //! through the control interface (docs/GUI.md §4). Defaults are the spec's tested values;

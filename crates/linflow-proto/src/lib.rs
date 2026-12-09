@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 pub mod arrangement;
 pub mod device_key;

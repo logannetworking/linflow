@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! The Settings page's daemon settings: mapping from GetSettings, labels for "needs a restart",
 //! and turning text fields into values. Pure.
 

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Desktop geometry: outer-edge tests, normalization and placement targets (spec §6.3, §6.7, §6.8).
 
 use linflow_proto::packets::Edge;

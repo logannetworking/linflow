@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Persistent local state (spec §8.2): `$XDG_STATE_HOME/linflow/state.json`, mode 0600,
 //! atomic writes. Holds NO secrets: the derived device key lives separately in `keycache.rs`.
 

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Typed HID++ calls and the allow-list.
 //!
 //! SAFETY RULE (spec §7.0): feature 0x0021 function 2 (RegenerateIdentifier) must never be sent.

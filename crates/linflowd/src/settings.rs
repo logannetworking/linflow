@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! GUI-editable settings (docs/GUI.md §4): read, validate and apply to a [`Config`], and
 //! classify each key as live or restart-only. Pure: no I/O. Local policy, not protocol.
 

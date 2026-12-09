@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Lifecycle core (spec ch. 4 receiver rules, ch. 8): pure and synchronous. Inputs are
 //! decoded packets and session events with an injected clock; outputs are [`Action`]s that the
 //! I/O layer executes. No sockets, no HID++ here.

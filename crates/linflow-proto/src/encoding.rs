@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Primitive encodings: spec ch. 1. All fixed-width integers are big-endian (§1, [CONFIRMED]).
 
 use crate::error::DecodeError;

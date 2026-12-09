@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Passive watch for receiver device-connection notifications (spec §7.8 "Device arrival"
 //! [INFERRED: public HID++ docs]). Read-only: never writes to the device. Only connection
 //! notifications leave this module; every other report is discarded and wiped.

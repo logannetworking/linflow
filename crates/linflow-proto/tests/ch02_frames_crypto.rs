@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! spec ch. 2: device key, frames, AEAD, session KDF.
 

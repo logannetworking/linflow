@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Device slot maintenance, run as its own task so slow HID++ probes never block the main loop
 //! (review 2026-12-08 L3; local policy). The task only talks to the device and posts results;
 //! the main loop applies them to the lifecycle core.

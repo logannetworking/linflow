@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Linux desktop integration for flow (spec §6.7, §6.8), behind the `Desktop` trait. Backends:
 //! - `kde`: KWin script reports cursor/screens over D-Bus, evdev on the shared mouse detects
 //!   edge pressure and that we hold the device, uinput moves the cursor (closed loop, §6.7).

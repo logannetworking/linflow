@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! HID++ 2.0 access for linflow (spec ch. 7).
 //!
 //! Feature 0x0021 function 2 can never be sent: see [`call`] and the `allow_list` test.

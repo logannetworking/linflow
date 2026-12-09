@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Test-only accessor for `spec/vectors/vectors.json`.
 //! Tests read vectors through here; vectors are never copied into code.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

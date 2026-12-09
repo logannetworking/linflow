@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Flow control decisions (spec ch. 6): pure and synchronous.
 
 use std::time::{Duration, Instant};

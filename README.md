@@ -4,7 +4,7 @@ A Linux client for **Logitech Flow**: move one mouse (and its paired keyboard) b
 computer and Windows or macOS computers on the same network, by pushing the pointer past a
 screen edge.
 
-linflow is an independent, open-source (GPL-3.0-or-later) project. It is **not affiliated with,
+linflow is an independent, open-source (MPL-2.0) project. It is **not affiliated with,
 endorsed by or supported by Logitech**. "Logitech" and "Flow" are trademarks of their owners and
 are used here only to say what linflow works with.
 
@@ -96,7 +96,9 @@ packaging/arch/         PKGBUILD
 
 ## License
 
-- Code: GPL-3.0-or-later. See `LICENSE`.
+- Code: MPL-2.0. See `LICENSE`. Modified files must stay open; files can be reused in other
+  projects, open or not, as long as their notices are kept. The GUI binary also links Slint
+  under its GPL-3.0 option, so the `linflow-gui` binary as distributed is GPL-3.0.
 - Protocol specification (`spec/*.md`): CC-BY-4.0. See `LICENSES/CC-BY-4.0.txt`. You may
   implement the protocol from it under any licence; credit "linflow protocol specification".
 - Test vectors (`spec/vectors/`): CC0-1.0, public domain. See `LICENSES/CC0-1.0.txt`. Copy them

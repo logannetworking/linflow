@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: The linflow contributors
+# SPDX-License-Identifier: MPL-2.0
 # On a version tag: build the Arch package from that tag and attach it to a GitHub release.
 name: Release
 

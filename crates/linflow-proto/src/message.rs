@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Serializable envelope (spec §1.5) and the `Message` trait every packet implements.
 
 use crate::encoding::{Reader, Writer};

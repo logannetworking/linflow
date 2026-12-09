@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: The linflow contributors
+# SPDX-License-Identifier: MPL-2.0
 # linflow device access for the user logged in at the seat (systemd-logind "uaccess"), so no
 # group membership is needed. Must sort before 73-seat-late.rules.
 

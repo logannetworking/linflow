@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Local cache of the shared device's master key (local policy, decided 2026-12-08), so the
 //! daemon can start while the mouse is on another computer.
 //!

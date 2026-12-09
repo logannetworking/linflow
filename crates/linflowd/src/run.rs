@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! The daemon: wires discovery sockets, sessions, the device thread and the desktop backend to
 //! the pure `Core` (lifecycle) and `Flow` (handoff) state machines.
 

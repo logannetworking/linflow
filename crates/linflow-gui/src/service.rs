@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Starting and restarting the daemon (local policy, docs/GUI.md §2). A running daemon restarts
 //! itself (`Restart()`, which goes through systemd when it runs under it). A stopped daemon
 //! can't, so starting goes to the systemd user manager directly.

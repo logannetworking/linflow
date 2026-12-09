@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Daemon status → what the window and tray show. Pure, so it is unit-tested without a
 //! display or a bus. `None` means the daemon is not on the bus.
 

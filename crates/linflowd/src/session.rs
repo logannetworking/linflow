@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! One session, dialed (initiator) or accepted (responder), spec ch. 3, §5.7. A single task owns the `Session`, so
 //! sequence numbers are assigned and sent atomically (§2.3).
 

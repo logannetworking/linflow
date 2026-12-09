@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Injected randomness, so the sans-IO core is deterministic under test.
 
 /// Source of cryptographically secure random bytes.

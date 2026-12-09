@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Find Logitech HID++ hidraw nodes via sysfs, and devices behind them.
 
 use std::fs;

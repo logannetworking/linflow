@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Daemon state → the published [`Status`] (local policy: control interface, docs/GUI.md).
 //! Pure: everything comes in through [`Inputs`]. Nothing secret goes out: the device appears
 //! only as its key id (spec §2.3, §9.7).

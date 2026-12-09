@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! HID++ 2.0 report framing (spec §7.1.1, public HID++ docs).
 
 pub const REPORT_SHORT: u8 = 0x10;

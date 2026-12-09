@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Device manager: owns all HID++ handles on one blocking thread (spec ch. 7).
 //! The identifier never leaves this module: only the derived `DeviceKey` does.
 

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! One HID++ 2.0 device (behind a receiver slot or direct) and the calls Flow needs (spec ch. 7).
 
 use std::collections::HashMap;

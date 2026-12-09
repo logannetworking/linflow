@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! UDP discovery sockets (spec §4.1): listen on 59870 and 59871 with broadcast enabled; send
 //! from an ephemeral port to the fixed ports.
 

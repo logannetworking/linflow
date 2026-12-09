@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! spec ch. 3: handshake messages, initiator state machine, first session frames.
 

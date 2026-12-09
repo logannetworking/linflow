@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Discovery (ch. 4), session transport (ch. 5) and flow-control (ch. 6) packets.
 //! `SettingsPacket` lives in [`crate::arrangement`]; handshake packets in [`crate::handshake`].
 

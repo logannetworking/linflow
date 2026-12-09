@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! spec ch. 7: HID++ requests, response parsing, and the 0x0021 fn 2 prohibition.
 

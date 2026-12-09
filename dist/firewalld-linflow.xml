@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: The linflow contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <service>
   <short>linflow</short>
   <description>Flow-compatible mouse and keyboard handoff: UDP discovery (59870 broadcast, 59871 unicast) and TCP sessions (59869).</description>

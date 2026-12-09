@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Report transport: hidraw on Linux, plus an in-memory mock for tests.
 //!
 //! Writes are crate-private: `Transport` methods require a [`CrateOnly`] token that only this

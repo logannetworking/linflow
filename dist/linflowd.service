@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: The linflow contributors
+# SPDX-License-Identifier: MPL-2.0
 # systemd USER unit for linflowd. Install:
 #   install -Dm644 dist/linflowd.service ~/.config/systemd/user/linflowd.service
 #   systemctl --user daemon-reload && systemctl --user enable --now linflowd

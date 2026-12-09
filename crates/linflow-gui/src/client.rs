@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Follows the daemon on the session bus: reads every property once when it appears and again
 //! on each `PropertiesChanged`, and reports `None` while the daemon is not on the bus.
 

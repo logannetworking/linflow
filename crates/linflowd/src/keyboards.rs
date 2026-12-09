@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! The linked-keyboard picker (spec §7.7.1): which local keyboards may be linked, and the
 //! history of keyboards seen on this computer, so a keyboard that is on another computer right
 //! now still shows by name. Pure: no I/O.

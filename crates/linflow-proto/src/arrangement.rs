@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! `SettingsPacket` (the arrangement) and everything derived from it:
 //! locating hosts (§5.6.1a), geometry (§5.6.2, §6.4), presence (§8.8), the push (§5.6.4).
 

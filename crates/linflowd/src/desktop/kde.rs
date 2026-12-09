@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! KDE Plasma (Wayland) backend: KWin script + evdev + uinput. Local integration only; nothing
 //! here is protocol.
 

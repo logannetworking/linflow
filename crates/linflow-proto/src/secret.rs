@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Secret holders. Contents are zeroized on drop and never shown by `Debug`.
 //! No `Display`, no `Serialize`, no `Clone` unless needed. See CLAUDE.md "Hard safety rules".
 

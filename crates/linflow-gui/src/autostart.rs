@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! Start the GUI (tray only) at login through an XDG autostart entry (local policy,
 //! docs/GUI.md §1): `$XDG_CONFIG_HOME/autostart/<app id>.desktop`.
 

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! TCP session handshake: spec ch. 3. Message types and the initiator state machine.
 //! The responder role is optional and deferred (§8.5).
 

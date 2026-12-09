@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! An established session: session-key frames with GUID and strict sequence numbers
 //! (spec §2.3, §3.2), plus decoding of session payloads (ch. 5, ch. 6).
 //!

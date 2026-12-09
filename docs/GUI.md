@@ -1,4 +1,5 @@
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: The linflow contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 # linflow GUI — design
 
 Status: draft for review. Supersedes the "control socket + `linflowctl`" item of M5 in
@@ -10,7 +11,7 @@ Status: draft for review. Supersedes the "control socket + `linflowctl`" item of
 |---|---|---|
 | Daemon ↔ GUI | D-Bus, **session bus**, via `zbus` (already a dependency) | push updates (signals), single-instance via bus-name ownership, free CLI/debugging (`busctl`, `qdbus`, `d-spy`), least code to own |
 | Form | tray icon (StatusNotifierItem) + window on demand | status at a glance; settings when needed |
-| Toolkit | Slint (`.slint` markup + Rust), Qt-like style on Plasma | readable UI markup, pure Rust build. Slint's free licence is GPL-3.0-only, compatible with our GPL-3.0-or-later (the combined binary is GPL-3.0) |
+| Toolkit | Slint (`.slint` markup + Rust), Qt-like style on Plasma | readable UI markup, pure Rust build. Slint is used under its GPL-3.0-only option; our MPL-2.0 sources are GPL-compatible (MPL §3.3), so the distributed `linflow-gui` binary is GPL-3.0 while its sources stay MPL-2.0 |
 | v1 scope | status + peers, arrangement view (read-only), settings editor, daemon control | |
 | Settings apply | live where safe, else "restart required" | §4 |
 | `config.toml` | **daemon-owned**; regenerated on save, never hand-edited | single writer; no merge/comment problems |

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! linflow GUI: tray icon + status window over the daemon's D-Bus interface (docs/GUI.md).
 //!
 //! Threads: Slint's event loop owns the main thread; a tokio runtime runs the D-Bus client and

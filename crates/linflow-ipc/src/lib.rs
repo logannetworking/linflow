@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: The linflow contributors
+// SPDX-License-Identifier: MPL-2.0
 //! The control interface between `linflowd` and its clients (GUI, `busctl`): D-Bus names, the
 //! status value types, and a client proxy. Local policy, not protocol: nothing here is on the
 //! Flow wire.
