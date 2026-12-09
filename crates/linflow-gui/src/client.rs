@@ -53,6 +53,15 @@ pub async fn set_ctrl_required(on: bool) -> Result<(), String> {
         .map_err(user_message)
 }
 
+/// Turn "keyboard follows the mouse" on or off for the group.
+pub async fn set_keyboard_link(on: bool) -> Result<(), String> {
+    proxy()
+        .await?
+        .set_keyboard_link(on)
+        .await
+        .map_err(user_message)
+}
+
 /// Start the experimental add mode; returns how many seconds it lasts.
 pub async fn start_add() -> Result<u32, String> {
     proxy().await?.start_add().await.map_err(user_message)

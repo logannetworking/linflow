@@ -293,6 +293,20 @@ impl Arrangement {
         Some(next)
     }
 
+    /// The same arrangement with `keyboard_link` (keyboard follows the mouse, §5.6.1) set.
+    /// Counter + 1, header unchanged. Local policy (maintainer decision 2026-12-09): any peer
+    /// may change a group flag; who may is §5.6.4 [OPEN]. `None` if it is already so.
+    pub fn with_keyboard_link(&self, on: bool) -> Option<Self> {
+        let flag = u8::from(on); // §5.6.1: each u8 flag is 0 or 1 [CONFIRMED]
+        if self.keyboard_link == flag {
+            return None;
+        }
+        let mut next = self.clone();
+        next.keyboard_link = flag;
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
+    }
+
     /// The same arrangement with `layout` and its named hosts in `order` (§5.6.2: array
     /// position is place, 0 = left/top). Whole slot records move (channel, keyboard channel,
     /// `enabled` stay with their host); empty and removed slots keep their positions.

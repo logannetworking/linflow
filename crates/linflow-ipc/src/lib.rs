@@ -286,6 +286,10 @@ pub trait Linflow {
     /// peers as a non-owner edit of the arrangement (spec §5.6.1 `ctrl_key`, §5.6.4 [OPEN]).
     fn set_ctrl_required(&self, on: bool) -> zbus::Result<()>;
 
+    /// Turn "keyboard follows the mouse" on or off for the whole Flow group: pushed to
+    /// connected peers as an edit of the arrangement (spec §5.6.1 `keyboard_link`).
+    fn set_keyboard_link(&self, on: bool) -> zbus::Result<()>;
+
     /// Shut down cleanly and start again (same command line), e.g. to apply settings that
     /// need a restart. Replies before it goes.
     fn restart(&self) -> zbus::Result<()>;

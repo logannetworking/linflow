@@ -67,6 +67,8 @@ pub struct View {
     pub can_rearrange: bool,
     /// Crossing needs Ctrl held (shown on the links between boxes).
     pub ctrl_required: bool,
+    /// The group's keyboard link (§5.6.1), shown and set by the settings switch.
+    pub keyboard_link: bool,
     pub boxes: Vec<ComputerBox>,
     pub rows: Vec<SlotRow>,
     /// "Keyboard follows the mouse · Clipboard sharing off · …"
@@ -169,6 +171,7 @@ impl View {
                 vertical: false,
                 can_rearrange: false,
                 ctrl_required: false,
+                keyboard_link: false,
                 boxes: vec![],
                 rows: vec![],
                 flags: String::new(),
@@ -360,6 +363,7 @@ impl View {
             can_rearrange: boxes.len() >= 2
                 && matches!(s.arrangement.layout.as_str(), "horizontal" | "vertical"),
             ctrl_required: s.arrangement.ctrl_required,
+            keyboard_link: s.arrangement.keyboard_link,
             boxes,
             rows,
             flags: flags_line(s),

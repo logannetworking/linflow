@@ -71,6 +71,7 @@ The exact types and problem codes are defined in `crates/linflow-ipc`.
 | `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns every key saved but not yet running (needs a restart). Invalid input = D-Bus error, nothing written |
 | `SetArrangement(s layout, as order)` | "horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards |
 | `SetCtrlRequired(b)` | group flag `ctrl_key` (§5.6.1), pushed as a non-owner edit like `SetArrangement`; verified live against macOS (both directions) |
+| `SetKeyboardLink(b)` | group flag `keyboard_link` (§5.6.1), pushed like `SetCtrlRequired`; turning it on also fills in our keyboard slot when known |
 | `Restart()` | clean shutdown, then re-exec of the same binary and arguments (same PID, so systemd keeps tracking it). Replies first |
 | `Leave()` | *deferred* (see §6): remove this computer from Flow by pushing the §8.8 removal form |
 
@@ -110,7 +111,8 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
   `dist/config.example.toml` becomes a reference only.
 - `policy.allow_sharing` is **not editable** (maintainer decision 2026-12-08): the GUI shows a
   disabled switch with an info icon ("off for security"); `SetSettings` rejects the key.
-- Page layout: main = keyboard follows, hold Ctrl to cross, sharing, appearance. "Show
+- Page layout: main = keyboard follows (the group's `keyboard_link`, like Ctrl; the local
+  `policy.keyboard_follow` veto is config.toml only), hold Ctrl to cross, sharing, appearance. "Show
   advanced settings" reveals crossing details (incl. flow out), network, slot labels, device,
   and a diagnostics card (daemon state, key id, arrangement counter). There is no Details page.
 - The linked keyboard is the one the group's arrangement names (`keyboard_id`, chosen in the

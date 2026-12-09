@@ -460,6 +460,8 @@ export component MainWindow inherits Window {
     // Can boxes be dragged: two or more, and a layout whose geometry is known (§5.6.2).
     in property <bool> can-rearrange;
     in-out property <bool> ctrl-required;
+    // The Flow group's keyboard link (§5.6.1).
+    in-out property <bool> keyboard-link;
     callback zoom-chosen(int);
     // Daemon settings (docs/GUI.md §4). Keys are the dotted names of linflow_ipc::settings.
     in-out property <DaemonSettings> cfg;
@@ -477,6 +479,7 @@ export component MainWindow inherits Window {
     callback autostart-toggled(bool);
     in-out property <bool> autostart;
     callback set-ctrl(bool);
+    callback set-kb-link(bool);
     callback restart-daemon();
     in property <bool> restarting;
     in-out property <bool> show-advanced;
@@ -681,9 +684,13 @@ export component MainWindow inherits Window {
                     SettingRow {
                         label: "Keyboard follows the mouse";
                         note: "";
+                        info-urgent: true;
+                        info-title: "Changes every computer";
+                        info: "This is a Flow group setting: switching it here also changes it on the other computers, including the Mac.";
                         Switch {
-                            checked <=> root.cfg.keyboard-follow;
-                            toggled => { root.set-bool("policy.keyboard_follow", self.checked); }
+                            checked <=> root.keyboard-link;
+                            enabled: root.daemon-up && root.boxes.length >= 2;
+                            toggled => { root.set-kb-link(self.checked); }
                         }
                     }
                     SettingRow {

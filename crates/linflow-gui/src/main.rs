@@ -139,6 +139,7 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_vertical(v.vertical);
     w.set_can_rearrange(v.can_rearrange);
     w.set_ctrl_required(v.ctrl_required);
+    w.set_keyboard_link(v.keyboard_link);
     w.set_flags(v.flags.as_str().into());
     w.set_boxes(model(
         v.boxes
@@ -374,6 +375,24 @@ fn main() -> anyhow::Result<()> {
                         // The switch is two-way bound: put it back.
                         w.set_ctrl_required(!on);
                         w.set_settings_error(format!("Ctrl setting not changed: {e}").into())
+                    }
+                    None => w.set_settings_error("".into()),
+                });
+            });
+        }
+    });
+    window.on_set_kb_link({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |on| {
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let msg = client::set_keyboard_link(on).await.err();
+                let _ = weak.upgrade_in_event_loop(move |w| match msg {
+                    Some(e) => {
+                        // The switch is two-way bound: put it back.
+                        w.set_keyboard_link(!on);
+                        w.set_settings_error(format!("Keyboard setting not changed: {e}").into())
                     }
                     None => w.set_settings_error("".into()),
                 });

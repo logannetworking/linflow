@@ -825,6 +825,17 @@ impl Daemon {
                 };
                 let _ = reply.send(answer);
             }
+            dbus::Command::SetKeyboardLink { on, reply } => {
+                let answer = match self.core.set_keyboard_link(on) {
+                    Ok(acts) => {
+                        self.capture_until = Some(Instant::now() + CAPTURE_WINDOW);
+                        self.exec(acts).await;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
             dbus::Command::StartAdd { reply } => {
                 const ADD_SECS: u64 = 120;
                 info!(

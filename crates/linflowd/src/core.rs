@@ -666,6 +666,28 @@ impl Core {
         self.push_edit(next)
     }
 
+    /// Turn "keyboard follows the mouse" on or off for the group (§5.6.1 `keyboard_link`),
+    /// pushed like [`Self::set_ctrl_required`]. Turning it on also fills in our keyboard slot
+    /// when we know it, so the other computers can send the keyboard back.
+    pub fn set_keyboard_link(&mut self, on: bool) -> Result<Vec<Action>, String> {
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        let mut next = a.with_keyboard_link(on).ok_or("already set that way")?;
+        if let (Some(own), Some(kb)) = (self.own_channel(), self.own_keyboard(&next)) {
+            if let Some(mut c) = next.correction(&self.host_id, own, Some(kb), false) {
+                c.counter = next.counter;
+                next = c;
+            }
+        }
+        info!(
+            counter = next.counter,
+            on, "pushing keyboard link (§5.6.4 [OPEN])"
+        );
+        self.push_edit(next)
+    }
+
     /// Store `next` and push it to every connected peer.
     fn push_edit(&mut self, next: Arrangement) -> Result<Vec<Action>, String> {
         let mut hosts: Vec<String> = self
@@ -1112,6 +1134,14 @@ mod tests {
         );
         assert_eq!(c.state.arrangement().unwrap().ctrl_required(), !was);
         assert!(c.set_ctrl_required(!was).is_err());
+        let was = c.state.arrangement().unwrap().keyboard_link();
+        let acts = c.set_keyboard_link(!was).unwrap();
+        assert!(
+            acts.iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
+        assert_eq!(c.state.arrangement().unwrap().keyboard_link(), !was);
+        assert!(c.set_keyboard_link(!was).is_err());
     }
 
     /// Review 2026-12-08 L6: invalid host ids are refused, and a session whose peer is not

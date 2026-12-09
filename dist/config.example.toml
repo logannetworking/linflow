@@ -28,7 +28,7 @@
 
 [policy]
 # allow_sharing = false    # clipboard / drag-and-drop: OFF unless you opt in
-# keyboard_follow = true
+# keyboard_follow = true   # false: never move the keyboard from here (the GUI switch is the group's setting)
 # flow_out = true
 # write_slot_name = true
 # assert_keyboard_channel = true  # report our keyboard slot in our arrangement entry

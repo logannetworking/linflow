@@ -29,6 +29,10 @@ pub enum Command {
         on: bool,
         reply: oneshot::Sender<Result<(), String>>,
     },
+    SetKeyboardLink {
+        on: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     Restart {
         reply: oneshot::Sender<()>,
     },
@@ -119,6 +123,12 @@ impl Iface {
     async fn set_ctrl_required(&self, on: bool) -> fdo::Result<()> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::SetCtrlRequired { on, reply })?;
+        Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    async fn set_keyboard_link(&self, on: bool) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SetKeyboardLink { on, reply })?;
         Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
     }
 
