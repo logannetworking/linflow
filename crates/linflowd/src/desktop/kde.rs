@@ -2,7 +2,9 @@
 //! KDE Plasma (Wayland) backend: KWin script + evdev + uinput. Local integration only; nothing
 //! here is protocol.
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +16,7 @@ use tokio::sync::{Notify, mpsc};
 use tracing::{debug, info, warn};
 use zbus::message::Header;
 
+use super::Desktop;
 use super::DesktopEvent;
 use super::geometry::{Rect, Screens};
 use crate::config::FlowConfig;
@@ -190,13 +193,15 @@ impl Kde {
             conn,
         })
     }
+}
 
-    pub fn place(&self, edge: Edge, position: f32) {
+impl Desktop for Kde {
+    fn place(&self, edge: Edge, position: f32) {
         let _ = self.place_tx.send((edge, position));
     }
 
     /// Ctrl state from any keyboard; `None` if none can be read (fail closed, §6.8).
-    pub fn ctrl_held(&self) -> Option<bool> {
+    fn ctrl_held(&self) -> Option<bool> {
         let kbs = self.keyboards.lock().ok()?;
         let mut readable = false;
         for k in kbs.iter() {
@@ -211,17 +216,19 @@ impl Kde {
     }
 
     /// Best-effort unload of the KWin script on shutdown.
-    pub async fn stop(&self) {
-        let _ = self
-            .conn
-            .call_method(
-                Some("org.kde.KWin"),
-                "/Scripting",
-                Some("org.kde.kwin.Scripting"),
-                "unloadScript",
-                &(SCRIPT_NAME,),
-            )
-            .await;
+    fn stop(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async move {
+            let _ = self
+                .conn
+                .call_method(
+                    Some("org.kde.KWin"),
+                    "/Scripting",
+                    Some("org.kde.kwin.Scripting"),
+                    "unloadScript",
+                    &(SCRIPT_NAME,),
+                )
+                .await;
+        })
     }
 }
 

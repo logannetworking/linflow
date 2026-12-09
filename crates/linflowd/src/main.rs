@@ -119,8 +119,13 @@ async fn desktop_test(
         .device
         .map_or(0, |d| (d.devid & 0xFFFF) as u16);
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let k = desktop::kde::Kde::start(cfg.flow.clone(), wpid, tx).await?;
-    println!("KDE backend up for {secs}s; push the mouse into a screen edge…");
+    let Some(k) = desktop::start(cfg.flow.clone(), wpid, tx).await? else {
+        anyhow::bail!("[flow] backend = \"none\": nothing to test");
+    };
+    println!(
+        "{} backend up for {secs}s; push the mouse into a screen edge…",
+        cfg.flow.backend
+    );
     if let Some(p) = place {
         let edge = match p.as_str() {
             "left" => Edge::Left,

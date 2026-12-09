@@ -27,8 +27,8 @@ use tracing::{debug, info, warn};
 use crate::config::Config;
 use crate::core::{Action, Core, valid_own_host_id};
 use crate::dbus;
+use crate::desktop::Desktop;
 use crate::desktop::DesktopEvent;
-use crate::desktop::kde::Kde;
 use crate::device::{DeviceManager, Found, key_for};
 use crate::flow::{EdgeCtx, Flow, FlowAction};
 use crate::keycache;
@@ -169,7 +169,7 @@ struct Daemon {
     disc: Discovery,
     /// What the UDP receive tasks admit (review 2026-12-08 H2).
     filter: Arc<Filter>,
-    desktop: Option<Kde>,
+    desktop: Option<Box<dyn Desktop>>,
     sessions: HashMap<String, mpsc::UnboundedSender<SessCmd>>,
     sess_tx: mpsc::UnboundedSender<(String, SessEvent)>,
     nb_hosts: Option<u8>,
@@ -299,15 +299,12 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     core.state.save(&state_path)?;
 
     let (desk_tx, mut desk_rx) = mpsc::unbounded_channel();
-    let desktop = match cfg.flow.backend.as_str() {
-        "kde" => match Kde::start(cfg.flow.clone(), wpid, desk_tx).await {
-            Ok(k) => Some(k),
-            Err(e) => {
-                warn!("desktop backend unavailable, flow-out and cursor placement disabled: {e:#}");
-                None
-            }
-        },
-        _ => None,
+    let desktop = match crate::desktop::start(cfg.flow.clone(), wpid, desk_tx).await {
+        Ok(d) => d,
+        Err(e) => {
+            warn!("desktop backend unavailable, flow-out and cursor placement disabled: {e:#}");
+            None
+        }
     };
 
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
@@ -1034,7 +1031,7 @@ impl Daemon {
             }
             DesktopEvent::EdgeHit { edge, position } => {
                 let arrangement: Option<Arrangement> = self.core.state.arrangement();
-                let ctrl = self.desktop.as_ref().and_then(Kde::ctrl_held);
+                let ctrl = self.desktop.as_ref().and_then(|k| k.ctrl_held());
                 let now = Instant::now();
                 let core = &self.core;
                 let present = |h: &str| core.peer_present(h);
