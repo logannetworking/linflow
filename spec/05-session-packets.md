@@ -60,9 +60,9 @@ only one tested. [CONFIRMED: live interop]
 **Cadence and liveness:**
 - A peer closes a promoted session that has had no *inbound* traffic for a short idle period.
   [CONFIRMED: live interop, below] The exact limit is [OPEN].
-- With client-form heartbeats every 1 s, a macOS owner kept sessions up for hours. It reset the
+- With client-form heartbeats every 1 s, a macOS peer kept sessions up for hours. It reset the
   connection once in about 4 h (about 4 min into a session, while it held the mouse); the
-  client reconnected in under 4 s. The cause is [OPEN]. [CONFIRMED: live interop, macOS owner]
+  client reconnected in under 4 s. The cause is [OPEN]. [CONFIRMED: live interop, macOS peer]
 - With no heartbeats of our own, the real peer kept closing and re-opening our session (dozens of
   cycles). This happened even though the peer itself was sending GlobalData. [CONFIRMED: live interop]
 - **A peer MUST send a heartbeat every 1 s, starting right after PromoteConnection, from a timer
@@ -203,7 +203,7 @@ Carried in a DeviceDataPacket (§5.3).
 SettingsPacket v1 body:
   u32     devid             shared mouse (§2.1)
   u32     serial            shared mouse
-  u32     channel           the arrangement owner's Easy-Switch channel
+  u32     channel           copied unchanged when pushing an edit; meaning [OPEN]
   u32     counter           revision number
   String  layout            "horizontal" | "vertical" | (corner layouts, below)
   u8      on                master Flow enable
@@ -296,11 +296,12 @@ The slot's array position is its place in the arrangement. Hosts are located by 
 
 ### 5.6.4 Pushing a corrected arrangement
 
-A non-owner peer may send a SettingsPacket back. The test client does this once per session,
-and only if needed:
+Any peer may send a SettingsPacket to the others; peers are equals and a receiver applies the
+newest arrangement it gets, whoever sent it. The test client pushes once per session to correct
+its own entry, and only if needed:
 
 1. Take the most recently received body unchanged, except for the edits below. The header
-   `devid`/`serial`/`channel` stay the owner's values.
+   `devid`/`serial`/`channel` stay as received.
 2. In our own entry (located by host id, §5.6.1a), set `channel` to our own Easy-Switch
    channel (ch. 7 §7.5.1). If we have no entry, do not push.
 3. Set `copy_paste = 0` and `drag_drop = 0` (posture, §5.4).
@@ -310,15 +311,15 @@ and only if needed:
 [CONFIRMED: live interop] The peer accepted this, applied the flags, and saved our slot's channel
 to its stored arrangement.
 
-[CONFIRMED: live interop, macOS owner] Beyond the edits above, the owner also applied non-owner
-pushes (counter + 1 each) that changed only:
+[CONFIRMED: live interop, macOS peer] Beyond the edits above, the macOS peer also applied
+pushes from the Linux peer (counter + 1 each) that changed only:
 - the `layout` (horizontal and vertical); its Flow screen and crossing edges followed;
 - the order of the named entries (whole slot records moved);
 - the group flags `ctrl_key` and `keyboard_link` (pushing a different linked keyboard identity
   is untested);
 - this client's own `keyboard_channel`.
 
-Two pushes 2 s apart (counters 24 and 25) were both taken. The owner sent no acknowledgement and
+Two pushes 2 s apart (counters 24 and 25) were both taken. The receiving peer sent no acknowledgement and
 no SettingsPacket in reply, only flow traffic. After a reconnect it re-sent the pushed body with
 the same counter.
 
@@ -395,7 +396,7 @@ read 0 / write = 126). The body length `8602` is a 2-byte SizeT, 161; `fd` is 12
   <the 126-byte inner frame above>
 ```
 
-SettingsPacket: owner channel 1, counter 7, horizontal, flags on=1 keyboard_link=1 (others 0),
+SettingsPacket: header channel 1, counter 7, horizontal, flags on=1 keyboard_link=1 (others 0),
 keyboard `0x00025678`/`0xCAFEF00D`. Slots: hostB@0 (no keyboard), hostA@1 (keyboard channel 1),
 and an empty slot at channel 2. That places hostB to the left of hostA, so hostB crosses its right
 edge to reach hostA:
@@ -426,5 +427,5 @@ inner frame):
 - Multi-chunk DeviceData/GlobalData reassembly.
 - Clipboard content transfer (beyond `ClipboardUpdatePacket`).
 - Settings: the meaning of `enabled`, `hot_corners`/`drag_drop` labels (inferred), the
-  `"--remove-from-flow"` placeholder, corner-layout geometry, how counters conflict, and which
-  fields a non-owner may change.
+  `"--remove-from-flow"` placeholder, corner-layout geometry, the meaning of the header
+  `channel`, and how counters and simultaneous pushes from two peers conflict.

@@ -384,7 +384,7 @@ fn sec_8_8_presence_and_removal_vectors() {
     );
 }
 
-/// Local policy (§5.6.4 [OPEN] for non-owner edits): reordering
+/// §5.6.4: any peer may reorder. Local policy: reordering
 /// moves whole slot records, keeps empty slots in place and bumps the counter.
 #[test]
 fn sec_5_6_2_rearranged() {
@@ -419,8 +419,8 @@ fn sec_5_6_2_rearranged() {
     assert_eq!(a.rearranged(h, &["hostA", "hostB", ""]), None);
 }
 
-/// §5.6.1 [CONFIRMED]: `ctrl_key` is a 0/1 flag. Local policy: a non-owner push changes only it
-/// and the counter (§5.6.4 [OPEN]).
+/// §5.6.1 [CONFIRMED]: `ctrl_key` is a 0/1 flag. Local policy: the push changes only it and
+/// the counter (§5.6.4).
 #[test]
 fn sec_5_6_1_with_ctrl_required() {
     let a = settings();

@@ -16,7 +16,7 @@
 # period_ms = 2000
 # initiate_flag = 1
 # add_trigger = "flag1"    # or "any-ping" (weaker; what the reference test client used)
-# ping_owner_on_add = true
+# ping_adder_on_add = true   # old name ping_owner_on_add is still accepted
 # removal_while_offline = false
 
 [session]

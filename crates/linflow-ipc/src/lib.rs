@@ -218,7 +218,7 @@ pub mod problem {
     pub const SESSION_FAILED: &str = "session_failed";
     /// A known peer's frames carry another device's key id (§7.3).
     pub const OTHER_DEVICE: &str = "other_device";
-    /// The owner removed this computer from the arrangement (§8.8).
+    /// Another peer removed this computer from the arrangement (§8.8).
     pub const REMOVED: &str = "removed";
 }
 
@@ -305,12 +305,12 @@ pub trait Linflow {
 
     /// Rearrange: `layout` is "horizontal" or "vertical"; `order` lists the arrangement's
     /// computers by host id, left→right (or top→bottom), each exactly once. Pushed to connected
-    /// peers as a non-owner edit (spec §5.6.4 [OPEN]). Fails with `InvalidArgs` and a readable
+    /// peers as an arrangement edit any peer may make (spec §5.6.4). Fails with `InvalidArgs` and a readable
     /// message if it cannot be applied.
     fn set_arrangement(&self, layout: &str, order: &[&str]) -> zbus::Result<()>;
 
     /// Turn "crossing requires Ctrl" on or off for the whole Flow group: pushed to connected
-    /// peers as a non-owner edit of the arrangement (spec §5.6.1 `ctrl_key`, §5.6.4 [OPEN]).
+    /// peers as an arrangement edit (spec §5.6.1 `ctrl_key`, §5.6.4).
     fn set_ctrl_required(&self, on: bool) -> zbus::Result<()>;
 
     /// Turn "keyboard follows the mouse" on or off for the whole Flow group: pushed to

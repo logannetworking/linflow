@@ -48,8 +48,8 @@ frame carries no session header. [CONFIRMED: decrypted capture]
 
 The **third `u32` of the DeviceDataPacket header** is the sender's **own channel**, and it is
 load-bearing for flow (§6.5.1). A sender MUST put its own channel there on every DeviceData
-packet it sends. [CONFIRMED: live interop. The owner's inbound DeviceData packets always carry
-the owner's own channel, and a Linux sender that put the wrong value there broke the crossing.]
+packet it sends. [CONFIRMED: live interop. The native peer's inbound DeviceData packets always carry
+its own channel, and a Linux sender that put the wrong value there broke the crossing.]
 
 A session MUST have completed the device-level connect exchange (ch. 5:
 `ClientDeviceConnectPacket` → `ServerDeviceConnectPacket`) before the peer will hand off to it.
@@ -71,7 +71,7 @@ wire order:
 |---|---|
 | Body size and field order | [CONFIRMED: decrypted capture, 8-byte bodies in 81 packets] |
 | `position` is a big-endian float | [CONFIRMED: decrypted capture. Every value decodes into [0, 1] (e.g. `3eabc61c` = 0.3355, `3f800000` = 1.0). Little-endian decoding gives nonsense.] |
-| `edge` is the sender's exit edge, not the receiver's entry edge | [CONFIRMED: decrypted capture matched against the arrangement. With the sender at the right of the receiver it sent 0 (Left). After the owner swapped the order it sent 1 (Right).] |
+| `edge` is the sender's exit edge, not the receiver's entry edge | [CONFIRMED: decrypted capture matched against the arrangement. With the sender at the right of the receiver it sent 0 (Left). After the native peer swapped the order it sent 1 (Right).] |
 | Codes 2/3 (Top/Bottom) | [INFERRED] Not seen in traffic (vertical layouts were never crossed). |
 | Axis of `position` | Left/Right edge: vertical position (y ÷ height). Top/Bottom edge: horizontal (x ÷ width). [CONFIRMED: live interop for Left/Right. Proportional landing works in both directions. INFERRED for Top/Bottom.] |
 | Reference rectangle for normalizing (whole virtual desktop or the monitor that owns the edge) | [OPEN] What native peers use. The test client normalizes over the bounding box of the whole desktop; it was tested only with monitors of equal height, where both choices agree. |
@@ -119,14 +119,14 @@ peer's `channel` in its entry is the 0x1814 index used to reach it (§6.5.2). Wi
 
 | Item | Status |
 |---|---|
-| Horizontal rule | [CONFIRMED: live interop and decrypted capture. Swapping the order on the owner flipped the edge code sent by the owner and the edge Linux must use.] |
+| Horizontal rule | [CONFIRMED: live interop and decrypted capture. Swapping the order on the native peer flipped the edge code it sent and the edge Linux must use.] |
 | Vertical rule | [INFERRED: static] |
 | Corner layouts (`"left-top"`, `"right-top"`, `"left-bottom"`, `"right-bottom"`) | [OPEN] The geometry is not specified. Implementations should treat these as "no peer on any edge" until it is verified. |
 | Entries that name no host (empty or `"--remove-from-flow"` host id, ch. 5 §5.6.1a) | Unused. They are never a peer, although they keep a real `channel`. [CONFIRMED: decrypted capture for the form; the rule is ch. 5 §5.6.1a] |
 | We have no entry | No edge leads anywhere; do not cross. [INFERRED] |
 | Peers that are not currently connected | [INFERRED: recommendation] Only cross to a peer that is present: it has a live session, or at least sent a discovery datagram within the last 10 s. Switching the device to an absent host strands it there until the user presses the Easy-Switch button. A crossing without a session still works but cannot send InitiateFlow (§6.1). What native peers do in this case is [OPEN]. |
 
-The arrangement can change at any time. The owner may reorder or switch between horizontal
+The arrangement can change at any time. Any peer may reorder or switch between horizontal
 and vertical, and each change arrives as a new `SettingsPacket`. Implementations MUST
 re-derive the edge→peer map from the latest arrangement and not cache it from configuration.
 [CONFIRMED: live interop]
@@ -331,8 +331,8 @@ with its own Easy-Switch channels.
 | No LAN packet for keyboard follow was seen. During a crossing only InitiateFlow, SetCurrentHost and SetOwner appear. | [CONFIRMED: decrypted capture, with keyboard link both off and on] |
 | The switching host also sends 0x1814 `SetCurrentHost` to the keyboard. | [CONFIRMED: live interop. A native holder moved both the mouse and the keyboard to the test client's slot with no keyboard-related packet from the client (ch. 7 §7.7).] |
 | Flow out from Linux: send 0x1814 to the keyboard right after the mouse when keyboard link is on. Use the target peer's `keyboard_channel` if it is set; otherwise use the mouse channel. | [CONFIRMED: live interop for the mechanism: typing worked on the peer after a flow-out that switched both devices.] [INFERRED for the channel choice: in that test the keyboard and mouse channels were equal, so using `keyboard_channel` rather than the mouse channel is untested.] |
-| Flow in to Linux: which keyboard index the native holder uses for Linux (`keyboard_channel` of Linux's entry or the mouse channel) | [OPEN] They were equal in testing. With a Windows owner, Linux announced nothing and the keyboard followed. [INFERRED: recommendation] Keep Linux's `keyboard_channel` as the owner sent it when pushing (ch. 5 §5.6.4), unless it is UNSET (next row). |
-| A macOS owner leaves Linux's `keyboard_channel` UNSET. | [CONFIRMED: live interop, macOS owner] The owner set its own entry's `keyboard_channel` but left Linux's UNSET through 10 or more arrangement updates, also after keyboard link was configured in its UI (which lists keyboards, not per-host channels). Keyboard follow macOS → Linux began only after Linux pushed its own entry with `keyboard_channel` set to its channel on the keyboard, read from the keyboard with 0x1814 fn 0 while it was on Linux (ch. 7 §7.5.1). Linux → macOS worked without it. A Windows owner (in a VM) set Linux's entry to 0 itself. [INFERRED: recommendation] Fill in your own `keyboard_channel` when it is UNSET and you know it. |
+| Flow in to Linux: which keyboard index the native holder uses for Linux (`keyboard_channel` of Linux's entry or the mouse channel) | [OPEN] They were equal in testing. With a Windows peer, Linux announced nothing and the keyboard followed. [INFERRED: recommendation] Keep Linux's `keyboard_channel` as received when pushing (ch. 5 §5.6.4), unless it is UNSET (next row). |
+| A macOS peer leaves Linux's `keyboard_channel` UNSET. | [CONFIRMED: live interop, macOS peer] The macOS peer set its own entry's `keyboard_channel` but left Linux's UNSET through 10 or more arrangement updates, also after keyboard link was configured in its UI (which lists keyboards, not per-host channels). Keyboard follow macOS → Linux began only after Linux pushed its own entry with `keyboard_channel` set to its channel on the keyboard, read from the keyboard with 0x1814 fn 0 while it was on Linux (ch. 7 §7.5.1). Linux → macOS worked without it. A Windows peer (in a VM) set Linux's entry to 0 itself. [INFERRED: recommendation] Fill in your own `keyboard_channel` when it is UNSET and you know it. |
 
 Keyboard follow may be deferred: a client that never switches the keyboard still interoperates
 for the pointer. [INFERRED: recommendation]
@@ -345,11 +345,11 @@ A Linux host announces its own channel in three places. All three should agree:
 
 | Where | Field | Effect | Status |
 |---|---|---|---|
-| Discovery Ping/Beacon (ch. 4) | `channel` | The owner registers the peer at that channel when it is first added. | [CONFIRMED: capture of native peers advertising their own slot. Live: the owner stored Linux at the announced channel.] |
-| Arrangement push (ch. 5) | Linux's own entry `channel` | Sets the arrangement index and edge geometry (§6.4). Persisted by the owner. | [CONFIRMED: live interop. The owner persisted the corrected channel.] |
+| Discovery Ping/Beacon (ch. 4) | `channel` | The adding peer registers the new peer at that channel when it is first added. | [CONFIRMED: capture of native peers advertising their own slot. Live: the adding peer stored Linux at the announced channel.] |
+| Arrangement push (ch. 5) | Linux's own entry `channel` | Sets the arrangement index and edge geometry (§6.4). Persisted by the receiving peer. | [CONFIRMED: live interop. The native peer persisted the corrected channel.] |
 | Every DeviceData wrapper (§6.2) | own-channel field | **Chooses the switch target for flow in** (§6.5.1). | [CONFIRMED: live interop] |
 
-A duplicate channel in the arrangement (two entries claiming the same channel) made the owner's
+A duplicate channel in the arrangement (two entries claiming the same channel) made the native peer's
 session flap (connect, then close, repeatedly). [CONFIRMED: live interop] Implementations should
 never announce a channel that another entry already holds, and should report such a conflict
 to the user.

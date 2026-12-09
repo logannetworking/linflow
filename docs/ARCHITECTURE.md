@@ -122,7 +122,7 @@ how to learn the cursor position and screen layout.
 
 ## 6. Configuration and state
 
-| File | Owner | Contents |
+| File | Written by | Contents |
 |---|---|---|
 | `$XDG_CONFIG_HOME/linflow/config.toml` | daemon (written on `SetSettings`) | settings; only non-default values are stored, so new defaults reach users |
 | `$XDG_STATE_HOME/linflow/state.json` | daemon | host id, own slot, device identity (devid/serial, not secret), peers, last arrangement, keyboards seen. Has a `schema` version; older files are migrated, newer ones refused |
@@ -155,8 +155,8 @@ Nothing secret crosses the bus: no identifier, key, devid or serial. Keyboards a
 an opaque reference (a prefix of their `key_id`).
 
 Group settings (layout, order, Ctrl, keyboard link, linked keyboard) are edits to the shared
-arrangement: counter + 1, pushed to every connected peer (§5.6.4). There is no owner on our
-side; every peer's edit is treated the same.
+arrangement: counter + 1, pushed to every connected peer (§5.6.4). Peers are equals: every
+peer's edit is treated the same.
 
 ## 8. GUI
 

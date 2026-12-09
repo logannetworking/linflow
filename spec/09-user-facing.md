@@ -21,9 +21,10 @@ Labels refer to the facts each item relies on.
 - **View:** the latest arrangement from a SettingsPacket (§5.6): which peers sit on which side,
   and the per-host flags. Our own entry is found by host id (§5.6.1a). [CONFIRMED]
 - **Edit:** a client may push a modified SettingsPacket with a higher `counter` (§5.6.4); the
-  peer accepted and kept a pushed change. [CONFIRMED: live interop] Which fields a non-owner may
-  change without being overruled, and conflict behaviour, are [OPEN] (§5.6.4). A UI that offers
-  editing should show the peer's next arrangement as authoritative.
+  peer accepted and kept a pushed change. [CONFIRMED: live interop] Any peer may change the
+  layout, the order, the group flags and its own entry; a receiver applies the newest
+  arrangement whoever sent it (§5.6.4). Conflict behaviour is [OPEN] (§5.6.4). A UI that offers
+  editing should show the next arrangement it receives as authoritative.
 - The arrangement is persisted locally (§8.2), so edge mapping works straight after a restart.
 
 ## 9.3 Crossing behaviour
@@ -52,9 +53,9 @@ Labels refer to the facts each item relies on.
 
 ## 9.6 Leaving and removal
 
-- **Removed by the owner** (§8.8): show it, drop back to UNCONFIGURED if no peers remain.
+- **Removed by another peer** (§8.8): show it, drop back to UNCONFIGURED if no peers remain.
 - **Leave from this side:** dropping a peer from the local peer table and closing its session
-  stops this client from reconnecting. Whether the owner then removes the entry from its own
+  stops this client from reconnecting. Whether the other peer then removes the entry from its
   arrangement is [OPEN]; a UI should say the computer may still be listed on the other side
   until removed there.
 
@@ -74,4 +75,4 @@ Labels refer to the facts each item relies on.
 | Device not reachable on this computer (it is on another slot) | §7.1 |
 | Handshake closed by the peer, or session dropped for a sequence error | §3.6, §2.3 |
 | Peer uses a different device (key_id mismatch) | §7.3 |
-| Removed from the arrangement by the owner | §8.8 |
+| Removed from the arrangement by another peer | §8.8 |

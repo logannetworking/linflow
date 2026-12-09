@@ -40,7 +40,7 @@ use crate::settings;
 use crate::state::State;
 use crate::status;
 
-/// How long to log peers' packets after we push a non-owner edit.
+/// How long to log peers' packets after we push an arrangement edit.
 const CAPTURE_WINDOW: Duration = Duration::from_secs(10);
 
 /// One-line description of a session packet for the post-push capture. Clipboard contents are
@@ -122,7 +122,7 @@ pub fn resolve_host_id(cfg: &Config, state: &mut State) -> anyhow::Result<String
     }
     if let (Some(old), Some(_)) = (&state.host_id, &cfg.host_id) {
         if *old != id {
-            warn!(%old, new = %id, "host id changed by config: owners will see a NEW computer (§8.9)");
+            warn!(%old, new = %id, "host id changed by config: peers will see a NEW computer (§8.9)");
         }
     }
     state.host_id = Some(id.clone());
@@ -198,7 +198,7 @@ struct Daemon {
     other_device: BTreeMap<String, Instant>,
     /// Frames under another key id per peer address, not yet enough to flag.
     other_device_hits: BTreeMap<String, (u32, Instant)>,
-    /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
+    /// After we push an arrangement edit (§5.6.4): log every packet peers send until then.
     capture_until: Option<Instant>,
     /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
     incoming: HashSet<String>,

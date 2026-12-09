@@ -363,7 +363,7 @@ impl Core {
             },
         );
         let mut out = vec![Action::Persist];
-        if self.cfg.discovery.ping_owner_on_add {
+        if self.cfg.discovery.ping_adder_on_add {
             if let Some(a) = self.announce(1, self.cfg.session.advertised_port) {
                 out.push(Action::Udp {
                     to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
@@ -454,7 +454,7 @@ impl Core {
         let payload = InitiateDiscovery {
             device: self.device,
             channel,
-            // flag 1 is what an owner with its add flow open sends (§8.4 round 1)
+            // flag 1 is what a peer with its add flow open sends (§8.4 round 1)
             flag: if adding {
                 1
             } else {
@@ -630,8 +630,8 @@ impl Core {
     }
 
     /// Push a new layout and host order (left→right or top→bottom, §5.6.2) to every connected
-    /// peer. Local policy: a non-owner changing them
-    /// is §5.6.4 [OPEN], so the I/O layer logs what peers send back.
+    /// peer. Any peer may change them (§5.6.4); the I/O layer still logs what peers send back
+    /// (local policy).
     pub fn rearrange(&mut self, layout: Layout, order: &[String]) -> Result<Vec<Action>, String> {
         let a = self
             .state
@@ -646,13 +646,13 @@ impl Core {
             counter = next.counter,
             layout = %next.layout,
             ?order,
-            "pushing a rearranged arrangement as a non-owner (§5.6.4 [OPEN])"
+            "pushing a rearranged arrangement to peers (§5.6.4)"
         );
         self.push_edit(next)
     }
 
     /// Turn "crossing requires Ctrl" on or off for the group (§5.6.1 `ctrl_key`), pushed as a
-    /// non-owner edit like [`Self::rearrange`].
+    /// arrangement edit like [`Self::rearrange`].
     pub fn set_ctrl_required(&mut self, on: bool) -> Result<Vec<Action>, String> {
         let a = self
             .state
@@ -661,7 +661,7 @@ impl Core {
         let next = a.with_ctrl_required(on).ok_or("already set that way")?;
         warn!(
             counter = next.counter,
-            on, "pushing ctrl_key as a non-owner (§5.6.4 [OPEN])"
+            on, "pushing ctrl_key to peers (§5.6.4)"
         );
         self.push_edit(next)
     }
@@ -774,7 +774,7 @@ impl Core {
         if !dups.is_empty() {
             warn!(
                 ?dups,
-                "arrangement has duplicate slots; owner will flap sessions (§6.10, §8.9)"
+                "arrangement has duplicate slots; peers will flap sessions (§6.10, §8.9)"
             );
         }
         let me = a.locate(&self.host_id);
@@ -859,7 +859,7 @@ mod tests {
         devid: 0x0002_1234,
         serial: 0xDEAD_BEEF,
     };
-    const OWNER_IP: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 10);
+    const PEER_IP: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 10);
 
     fn core() -> Core {
         let mut c = Core::new(Config::default(), State::default(), "hostL".into(), DEV);
@@ -878,7 +878,7 @@ mod tests {
     }
 
     fn from(port: u16) -> SocketAddrV4 {
-        SocketAddrV4::new(OWNER_IP, port)
+        SocketAddrV4::new(PEER_IP, port)
     }
 
     fn settings(body_key: &str) -> Arrangement {
@@ -916,7 +916,7 @@ mod tests {
             assert_eq!(
                 a,
                 vec![Action::Udp {
-                    to: SocketAddrV4::new(OWNER_IP, port),
+                    to: SocketAddrV4::new(PEER_IP, port),
                     payload: expected
                 }]
             );
@@ -964,7 +964,7 @@ mod tests {
         assert_eq!(
             a,
             vec![Action::Udp {
-                to: SocketAddrV4::new(OWNER_IP, PORT_DISCOVERY_UNICAST),
+                to: SocketAddrV4::new(PEER_IP, PORT_DISCOVERY_UNICAST),
                 payload: Ping(ann("hostL", 0, 1, PORT_SESSION)).to_bytes()
             }]
         );
@@ -986,7 +986,7 @@ mod tests {
         assert!(a.contains(&Action::Persist));
         assert!(a.contains(&Action::Dial {
             host: "hostA".into(),
-            addr: OWNER_IP
+            addr: PEER_IP
         }));
         assert!(
             a.iter().any(
@@ -1002,7 +1002,7 @@ mod tests {
                 .any(|x| matches!(x, Action::Broadcast { port: 59870, .. }))
         );
         assert!(t.iter().any(
-            |x| matches!(x, Action::Udp { to, .. } if *to == SocketAddrV4::new(OWNER_IP, 59871))
+            |x| matches!(x, Action::Udp { to, .. } if *to == SocketAddrV4::new(PEER_IP, 59871))
         ));
         // Not again before the period.
         assert!(c.on_tick(now + Duration::from_millis(100), 100).is_empty());
@@ -1014,20 +1014,20 @@ mod tests {
         c.cfg.session.dial = false;
         let now = Instant::now();
         assert!(
-            c.on_incoming("hostA", OWNER_IP, now).is_err(),
+            c.on_incoming("hostA", PEER_IP, now).is_err(),
             "unknown host refused"
         );
         // Added by a flag-1 Ping, but dial = false: no Dial action.
         let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
         let a = c.on_discovery(from(5), 59870, &p1, now, 100);
         assert!(!a.iter().any(|x| matches!(x, Action::Dial { .. })));
-        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
+        assert!(c.on_incoming("hostA", PEER_IP, now).is_ok());
         assert!(
-            c.on_incoming("hostA", OWNER_IP, now).is_err(),
+            c.on_incoming("hostA", PEER_IP, now).is_err(),
             "one session per peer"
         );
         c.on_session_down("hostA", now);
-        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
+        assert!(c.on_incoming("hostA", PEER_IP, now).is_ok());
     }
 
     #[test]
@@ -1035,7 +1035,7 @@ mod tests {
         let mut c = core();
         let now = Instant::now();
         assert!(c.on_tick(now, 0).is_empty(), "unconfigured: silent");
-        assert!(c.on_incoming("hostA", OWNER_IP, now).is_err());
+        assert!(c.on_incoming("hostA", PEER_IP, now).is_err());
         c.start_add(now, 120);
         let t = c.on_tick(now, 0);
         let want = InitiateDiscovery {
@@ -1048,7 +1048,7 @@ mod tests {
             port: PORT_DISCOVERY_BROADCAST,
             payload: want
         }));
-        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
+        assert!(c.on_incoming("hostA", PEER_IP, now).is_ok());
         c.on_session_down("hostA", now);
         // A flag-1 Beacon answering us adds its sender and dials it.
         let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
@@ -1095,7 +1095,7 @@ mod tests {
             "never, however long"
         );
         assert!(
-            c.on_incoming("hostA", OWNER_IP, now).is_ok(),
+            c.on_incoming("hostA", PEER_IP, now).is_ok(),
             "it dials us instead"
         );
     }
@@ -1230,8 +1230,8 @@ mod tests {
         let mut c = core();
         c.start_add(Instant::now(), 120);
         let now = Instant::now();
-        assert!(c.on_incoming(REMOVED_HOST_ID, OWNER_IP, now).is_err());
-        assert!(c.on_incoming("", OWNER_IP, now).is_err());
+        assert!(c.on_incoming(REMOVED_HOST_ID, PEER_IP, now).is_err());
+        assert!(c.on_incoming("", PEER_IP, now).is_err());
 
         let (mut c, _) = added_and_connected();
         assert_eq!(
@@ -1264,7 +1264,7 @@ mod tests {
         let s = |secs: u64| now + Duration::from_secs(600 + secs);
 
         let a = c.on_discovery(spoof, 59870, &b, s(10), 0);
-        assert_eq!(dial(&a), Some(OWNER_IP), "verified address first");
+        assert_eq!(dial(&a), Some(PEER_IP), "verified address first");
         assert!(
             !a.contains(&Action::Persist),
             "a discovery address is not persisted"
@@ -1284,7 +1284,7 @@ mod tests {
         c.on_session_down("hostA", s(31));
         assert_eq!(
             dial(&c.on_discovery(spoof, 59870, &b, s(32), 0)),
-            Some(OWNER_IP)
+            Some(PEER_IP)
         );
 
         // A session that actually comes up on the new address makes it the verified one.
@@ -1448,7 +1448,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(pushed.slots[0].keyboard_channel, 0);
-        // Owner still sends UNSET: no further pushes (no fight).
+        // Peer still sends UNSET: no further pushes (no fight).
         a.counter += 2;
         assert!(
             !c.on_settings("hostA", &a)
@@ -1461,7 +1461,7 @@ mod tests {
     fn presence_then_push_then_removal() {
         let (mut c, _) = added_and_connected();
         let mut present = settings("present");
-        // Owner recorded a wrong channel for us: we push a correction once.
+        // Peer recorded a wrong channel for us: we push a correction once.
         present.slots[0].channel = 2;
         let a = c.on_settings("hostA", &present);
         let pushed = a.iter().find_map(|x| match x {

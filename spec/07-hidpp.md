@@ -247,7 +247,7 @@ slot 0)]
 
 **Learning this host's own channel.** The request only succeeds while the device is on this
 host's receiver (§7.1), so a successful read's `current_host` *is* this host's slot.
-[CONFIRMED: live interop. The value read matched the slot the owner then switched to for this
+[CONFIRMED: live interop. The value read matched the slot the native peer then switched to for this
 host.] A client resolves its own channel in this order:
 
 1. an explicit user override;
@@ -288,7 +288,7 @@ response: none expected
   caller. [CONFIRMED: live, stale handles happen]
 
 Public HID++ docs also define cookie functions on 0x1814 (fn 2/3). Flow does not use them for
-host-to-slot binding. [CONFIRMED: live; slot binding lives in the owner's arrangement, ch. 5]
+host-to-slot binding. [CONFIRMED: live; slot binding lives in the shared arrangement, ch. 5]
 
 Vector (synthetic; device index 0x01, feature index 0x0A, software id 0xA):
 
@@ -446,7 +446,7 @@ host ("keyboard link" in the Settings flags, ch. 5).
 
 - This coupling is **local to the host doing the switching**. That host sends 0x1814 fn 1 to
   the mouse, then to the keyboard. There is no HID++ "follow" feature on the device and no extra
-  LAN message. [CONFIRMED: live; a Windows owner moved both devices to the Linux slot with no
+  LAN message. [CONFIRMED: live; a Windows peer moved both devices to the Linux slot with no
   packet from Linux]
 - So a client that flows out MUST, when keyboard link is on, send 0x1814 fn 1 to **each**
   coupled device. Send it to the mouse (lead device) first, then the keyboard. [CONFIRMED: live;
@@ -549,7 +549,7 @@ report two or more paired non-USB slots, and are not on the exclusion list. It S
 "mouse only" when none qualify. [normative policy]
 
 [OPEN] Whether each computer fills in its own `keyboard_channel` when a new keyboard is chosen,
-and who clears stale values. Live behaviour differs by owner OS (ch. 6 §6.9).
+and who clears stale values. Live behaviour differs by peer OS (ch. 6 §6.9).
 [OPEN] Whether the keyboard identity pair uses the same model-id word as the mouse for a
 keyboard with several transports (§7.3).
 [OPEN] Whether anything about the picked keyboard travels on the LAN besides the Settings

@@ -69,7 +69,7 @@ PingPacket v2 body:          (same layout as BeaconPacket)
 | Field | Meaning | Status |
 |---|---|---|
 | `devid`, `serial` | The shared device identity: the same values used to derive the device key (§2.1). The same values appear in all three packet types. | [CONFIRMED: decrypted capture] |
-| `channel` | The sender's Easy-Switch slot on the shared device (0-based). | [CONFIRMED: capture. Hosts on slots 0 and 1 send 0 and 1.] The value a native owner stores for a newly added peer is taken from that peer's `channel`. [CONFIRMED: live interop] |
+| `channel` | The sender's Easy-Switch slot on the shared device (0-based). | [CONFIRMED: capture. Hosts on slots 0 and 1 send 0 and 1.] The value a native adding peer stores for a newly added peer is taken from that peer's `channel`. [CONFIRMED: live interop] |
 | `host_id` | The sender's host identity: the string it shows in the peer list and uses as `host_id` in the TCP handshake (ch. 3). | [CONFIRMED: live interop. A Ping's `host_id` became the stored peer name.] Equality with the handshake `host_id` is [INFERRED]. |
 | `flag` (Ping) | "Force". When it is 1, the receiver records the sender as a discovered peer even if that peer is not new (§4.5). | [CONFIRMED: live interop. A Ping with flag 0 from an unknown host did not surface it in the native add-a-computer list. The same Ping with flag 1 surfaced it at once.] |
 | `flag` (Beacon) | When it is 0, the receiver answers (Pings) only if `host_id` matches the host it already stores for that `channel`. When it is nonzero, that check is skipped. | [INFERRED: static] |
@@ -89,7 +89,7 @@ Sender rule: copy the flag of the packet being answered (Beacon ← InitiateDisc
 Ping ← Beacon). [INFERRED: mirrors native peers] For a client's own InitiateDiscovery, 1 is the
 tested value and 0 is what native configured peers send in steady state; either is acceptable.
 Whether flag-1 packets from an already-added client make it reappear in a native "add a
-computer" list is [OPEN]; a test would open that list on the owner while the client sends
+computer" list is [OPEN]; a test would open that list on a native peer while the client sends
 flag-1 Beacons and Pings and check whether the client is offered again. Ch. 8 §8.4 relies on the
 copy rule to tell an add from a reconnect.
 
@@ -220,4 +220,4 @@ session header (119 bytes):
 - Cause of the device-`key_id` datagrams that fail authentication.
 - Peer-liveness timeout. Maximum `host_id` length (ch. 1 §1.2 gives a tolerant bound).
 - Whether a deployment can move the ports.
-- Whether flag-1 packets make an already-added client reappear in the owner's add list (§4.3).
+- Whether flag-1 packets make an already-added client reappear in a native peer's add list (§4.3).

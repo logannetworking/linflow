@@ -370,7 +370,7 @@ fn status() -> anyhow::Result<()> {
     }
     if let Some(a) = st.arrangement() {
         println!(
-            "arrangement counter {} layout {:?} owner slot {} ctrl {} copy_paste {} drag_drop {}",
+            "arrangement counter {} layout {:?} header channel {} ctrl {} copy_paste {} drag_drop {}",
             a.counter, a.layout, a.channel, a.ctrl_key, a.copy_paste, a.drag_drop
         );
         println!(

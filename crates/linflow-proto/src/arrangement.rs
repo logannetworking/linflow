@@ -63,7 +63,7 @@ impl Layout {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arrangement {
     pub device: DeviceIdentity,
-    /// Owner's channel.
+    /// Header `channel`: copied unchanged when pushing an edit; meaning [OPEN] (§5.6.1).
     pub channel: u32,
     pub counter: u32,
     pub layout: String,
@@ -281,8 +281,8 @@ impl Arrangement {
     }
 
     /// The same arrangement with `ctrl_key` (crossing requires Ctrl, §5.6.1 [CONFIRMED]) set.
-    /// Counter + 1, header unchanged. Local policy: a
-    /// non-owner changing a group flag is §5.6.4 [OPEN]. `None` if it is already so.
+    /// Counter + 1, header unchanged. Any peer may change a group flag (§5.6.4). `None` if it
+    /// is already so.
     pub fn with_ctrl_required(&self, on: bool) -> Option<Self> {
         let flag = u8::from(on); // §5.6.1: each u8 flag is 0 or 1 [CONFIRMED]
         if self.ctrl_key == flag {
@@ -332,8 +332,7 @@ impl Arrangement {
     /// `enabled` stay with their host); empty and removed slots keep their positions.
     /// Counter + 1, header unchanged.
     ///
-    /// Local policy: whether a non-owner may change
-    /// the order or layout is §5.6.4 [OPEN]. `None` for a layout without known geometry, if
+    /// Any peer may change the order or layout (§5.6.4). `None` for a layout without known geometry, if
     /// `order` is not exactly the named hosts (each once), or if nothing changes.
     pub fn rearranged(&self, layout: Layout, order: &[&str]) -> Option<Self> {
         let layout = layout.wire_name()?;

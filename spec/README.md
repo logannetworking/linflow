@@ -54,8 +54,13 @@ on the wire. It is stated only as expected peer behaviour.
 ## Terms used as evidence
 
 - **real peer / native peer**: a computer running the original vendor software.
-- **owner**: the native peer that added a computer to its arrangement and sends it
-  arrangements (ch. 8).
+- **peers are equals**: there is no owner. The peer with the lower Easy-Switch channel dials
+  the peer with the higher channel (ch. 8 §8.5). Every peer keeps the shared arrangement
+  (SettingsPacket, ch. 5 §5.6) in sync: an edit is the latest body with the change applied and
+  `counter` + 1, pushed to every connected peer, and a receiver applies the newest arrangement
+  it gets, whoever sent it.
+- **adding peer / removing peer**: the peer on which the user opened "add a computer" (ch. 4,
+  ch. 8 §8.4) or removed a computer (§8.8). These name where the user acted, not a role.
 - **the test client**: an independent Linux client used for black-box testing. "The test client
   did X and the peer accepted it" reports behaviour observed while that client interoperated
   with real peers. It is black-box evidence of what peers accept, **not** a requirement to copy
@@ -70,7 +75,7 @@ on the wire. It is stated only as expected peer behaviour.
 | 3 | `03-session-handshake.md` | TCP :59869 Hello / Promote / DHEParams | Draft |
 | 4 | `04-discovery.md` | UDP discovery: InitiateDiscovery, Beacon, Ping | Draft |
 | 5 | `05-session-packets.md` | Heartbeat, Settings (arrangement), DeviceData, GlobalData | Draft |
-| 6 | `06-flow-control.md` | InitiateFlow, SetCurrentHost, owner/edge semantics | Draft |
+| 6 | `06-flow-control.md` | InitiateFlow, SetCurrentHost, edge semantics | Draft |
 | 7 | `07-hidpp.md` | HID++ features used (0x0003, 0x0021, 0x1814, 0x1815) + forbidden calls | Draft |
 | 8 | `08-lifecycle.md` | Pairing, configured vs unconfigured, unpair | Draft |
 | 9 | `09-user-facing.md` | User-facing capabilities a UI can build on (non-normative) | Draft |

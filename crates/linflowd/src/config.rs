@@ -61,8 +61,10 @@ pub struct DiscoveryConfig {
     /// Flag in our own InitiateDiscovery. [OPEN] meaning; 1 is the tested value (§4.3).
     pub initiate_flag: u8,
     pub add_trigger: AddTrigger,
-    /// Send a flag-1 Ping straight to the owner when the add trigger fires (§8.4 step 2).
-    pub ping_owner_on_add: bool,
+    /// Send a flag-1 Ping straight to the adding peer when the add trigger fires (§8.4 step 2).
+    /// The old name `ping_owner_on_add` is still accepted.
+    #[serde(alias = "ping_owner_on_add")]
+    pub ping_adder_on_add: bool,
     /// Treat "absent from the first arrangement after a session where we were present" as
     /// removal. [OPEN]/untested (§8.8), off by default.
     pub removal_while_offline: bool,
@@ -77,7 +79,7 @@ impl Default for DiscoveryConfig {
             period_ms: 2000,
             initiate_flag: 1,
             add_trigger: AddTrigger::Flag1,
-            ping_owner_on_add: true,
+            ping_adder_on_add: true,
             removal_while_offline: false,
             presence_ms: 10_000,
         }
@@ -140,7 +142,7 @@ pub struct PolicyConfig {
     /// the read-back guards it.
     pub shorter_slot_name: ShorterSlotName,
     /// Report our own keyboard slot in our arrangement entry when we push it (local policy).
-    /// A macOS owner never filled it in itself.
+    /// A macOS peer never filled it in itself.
     pub assert_keyboard_channel: bool,
     /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
     /// visible effect [OPEN]).
@@ -366,5 +368,14 @@ mod tests {
             back.discovery.period_ms,
             DiscoveryConfig::default().period_ms
         );
+    }
+
+    /// The renamed `ping_adder_on_add` still loads under its old name.
+    #[test]
+    fn old_ping_owner_on_add_key_still_loads() {
+        let c: Config = toml::from_str("[discovery]\nping_owner_on_add = false\n").unwrap();
+        assert!(!c.discovery.ping_adder_on_add);
+        let c: Config = toml::from_str("[discovery]\nping_adder_on_add = false\n").unwrap();
+        assert!(!c.discovery.ping_adder_on_add);
     }
 }
