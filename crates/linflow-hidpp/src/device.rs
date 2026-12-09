@@ -258,13 +258,11 @@ impl<T: Transport> Device<T> {
         })
     }
 
-    /// 0x1814 fn 1, fire-and-forget (spec §7.5.2). Requires a cached feature index so the hot
-    /// path is a single write; call [`Device::prepare_switch`] ahead of time.
+    /// 0x1814 fn 1, fire-and-forget (spec §7.5.2). With the feature index cached (see
+    /// [`Device::prepare_switch`]) the hot path is a single write; if the cache was cleared
+    /// meanwhile, the index is looked up first.
     pub fn set_current_host(&mut self, host_index: u8) -> Result<(), HidppError> {
-        let idx = *self
-            .features
-            .get(&call::FEATURE_CHANGE_HOST)
-            .ok_or(HidppError::Unsupported(call::FEATURE_CHANGE_HOST))?;
+        let idx = self.feature_index(call::FEATURE_CHANGE_HOST)?;
         self.raw_call(&Call::ChangeHostSetCurrent { host_index }, idx)
             .map(|_| ())
     }

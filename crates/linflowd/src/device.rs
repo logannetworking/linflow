@@ -283,6 +283,8 @@ impl Worker {
                     "0x1815 call failed ({e}); clearing feature cache and retrying"
                 );
                 h.dev.clear_feature_cache();
+                // Keep the switch hot path a single write.
+                let _ = h.dev.prepare_switch();
                 let res = f(&mut h.dev);
                 debug!(
                     what,

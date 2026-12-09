@@ -314,14 +314,21 @@ fn sec_7_0_no_call_lands_on_the_0x0021_index() {
     }
 }
 
+/// Live 2026-12-09: a 0x1815 retry cleared the feature cache and the next crossing failed.
+/// A switch after the cache was cleared looks the index up, then writes.
 #[test]
-fn sec_7_5_2_switch_without_prepare_fails_fast() {
+fn sec_7_5_2_switch_after_cache_cleared_still_switches() {
     let mut d = sim_device();
-    assert!(matches!(
-        d.set_current_host(1),
-        Err(HidppError::Unsupported(_))
-    ));
-    assert!(d.mock_written().is_empty());
+    d.prepare_switch().unwrap();
+    d.clear_feature_cache();
+    let before = d.mock_written().len();
+    d.set_current_host(1).unwrap();
+    let w = d.mock_written();
+    assert_eq!(w.len(), before + 2, "one lookup, one switch");
+    assert_eq!(
+        w.last().unwrap(),
+        &hex(&["ch7_hidpp", "1814_setCurrentHost_1"])
+    );
 }
 
 #[test]
