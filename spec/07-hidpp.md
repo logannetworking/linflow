@@ -421,6 +421,80 @@ host ("keyboard link" in the Settings flags, ch. 5).
   lookup] [INFERRED: receiver sharing varies by setup]
 - Keyboard switching must be skippable ("mouse only"). [normative policy]
 
+### 7.7.1 Choosing the linked keyboard (picker)
+
+The vendor UI shows a keyboard picker next to the keyboard-link setting. The choice is stored
+in the Settings `keyboard_id`/`keyboard_serial` (ch. 5 §5.6.1).
+
+**Which keyboards are listed.** [INFERRED: static, vendor UI]
+- The list is **local**. It is built only from the devices this computer's own vendor software
+  knows about. Nothing learned from other computers in the group is merged in. Whether "knows
+  about" means "connected now" or "seen before and remembered" was not pinned down. The test
+  below does not check the keyboard's own connected state, so remembered devices probably count.
+- A device is listed only if **all** of these hold:
+  1. It is a keyboard (device kind, not a feature test).
+  2. The model is not on the vendor's "keyboard link unsupported" list. That list ships with
+     the vendor software as per-model data, not on the device. It is reproduced below.
+  3. None of its Easy-Switch slots is **connected over a USB cable** right now.
+  4. More than one of its Easy-Switch slots is **paired over a non-USB bus** (receiver or
+     Bluetooth).
+- So "Flow-capable keyboard" means a multi-host keyboard with two or more wireless pairings. It
+  is **not** a test for 0x0021, a test for 0x1814 alone, or a transport type. The per-slot paired,
+  connected and bus-type values are probably the device's own Easy-Switch host table (0x1815
+  host info, per the public HID++ docs). [INFERRED]
+- If no device qualifies, the list holds one placeholder entry ("no compatible keyboard"). The
+  keyboard-link UI is **hidden** unless the list has two or more entries, or one real entry.
+
+**Keyboard-link exclusion list.** [INFERRED: static, from one vendor release; later releases
+may add models] The vendor marks exactly these keyboard models as not supporting keyboard link:
+
+| Model | Model id (hex) |
+|---|---|
+| K480 | `1b33d`, `b33c`, `b330` |
+| K600 TV | `6b353` |
+
+The model id appears to be the device's `devid` (§7.3) written in hex, without leading zeros. The
+vendor's id for the tested mouse matched its live-derived `devid` digit for digit.
+[CONFIRMED: for that one device] [INFERRED: for the ids above] A client SHOULD compare an
+exclusion id against `devid`, and also against the bare model-id word (the low 16 bits), because
+the transport half may differ between connection paths (§7.3, Q1).
+
+**Selection.** [INFERRED: static, vendor UI]
+- Turning keyboard link on with exactly one listed keyboard selects it automatically.
+- If the stored `keyboard_id` is empty, the first listed keyboard is shown as selected.
+- If the stored `keyboard_id` is **not** in the local list (for example, the keyboard is paired
+  only with another computer, or this computer never saw it), it is **not** shown greyed out.
+  The picker shows the first listed keyboard, or the placeholder when the list is empty.
+- The display name comes from the local device record. A keyboard this computer does not know
+  never appears, so the vendor UI never needs a name for it.
+
+**Agent behaviour with a stored keyboard.** [INFERRED: static, vendor engine]
+- The engine keeps the linked keyboard as an identity pair, the same shape as the mouse's
+  `devid`/`serial` (§7.3). An unset pair is `0xFFFFFFFF`/`0xFFFFFFFF`. This is consistent with
+  the removal form seen live (ch. 8 §8.8). [CONFIRMED: decrypted capture, for the unset value]
+- On a handoff with keyboard link on, the engine switches the mouse first. Failing to switch
+  the mouse is an error. It then switches the keyboard to the peer's `keyboard_channel`.
+  - If that peer's `keyboard_channel` is UNSET, it logs "channel not assigned" and skips the
+    keyboard.
+  - If the keyboard switch fails, it logs the failure and goes on. **A keyboard that is not
+    present locally does not break the mouse handoff.** [INFERRED: static; the
+    absent-keyboard case was not tested live]
+- A client receiving a `keyboard_id` it does not know SHOULD keep it unchanged in pushes and
+  SHOULD treat the keyboard as absent for switching. [normative policy]
+
+**Guidance for a client picker.** A client SHOULD list local HID++ keyboards that have 0x1814,
+report two or more paired non-USB slots, and are not on the exclusion list. It SHOULD offer
+"mouse only" when none qualify. [normative policy]
+
+[OPEN] Whether each computer fills in its own `keyboard_channel` when a new keyboard is chosen,
+and who clears stale values. Live behaviour differs by owner OS (see the 2026-12-08 macOS
+findings).
+[OPEN] Whether the keyboard identity pair uses the same model-id word as the mouse for a
+keyboard with several transports (§7.3).
+[OPEN] Whether anything about the picked keyboard travels on the LAN besides the Settings
+fields. The vendor engine also has account-side "coupled easy switch" requests (follow host,
+compatible devices), but their LAN role, if any, was not observed.
+
 ---
 
 ## 7.8 Summary of calls
