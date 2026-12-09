@@ -323,6 +323,10 @@ Two pushes 2 s apart (counters 24 and 25) were both taken. The receiving peer se
 no SettingsPacket in reply, only flow traffic. After a reconnect it re-sent the pushed body with
 the same counter.
 
+Test coverage: against a Windows peer, only the edits in steps 2–3 above (own `channel`,
+sharing flags) were pushed and kept. Layout, order and group-flag edits were tested against a
+macOS peer only. [INFERRED: Windows applies them the same way, since peers are equals]
+
 [OPEN] What the peer does with a pushed counter that is not greater than its current value, or
 with conflicting pushes from two peers. Corner layouts (§5.6.2) were never sent. Senders should
 change only what they must.
