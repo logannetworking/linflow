@@ -7,6 +7,7 @@ mod dbus;
 mod desktop;
 mod device;
 mod flow;
+mod keyboards;
 mod keycache;
 mod maint;
 mod net;

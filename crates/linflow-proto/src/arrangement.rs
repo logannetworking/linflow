@@ -293,6 +293,25 @@ impl Arrangement {
         Some(next)
     }
 
+    /// The same arrangement linking another keyboard (§5.6.1 `keyboard_id`/`keyboard_serial`,
+    /// spec §7.7.1). Every host's `keyboard_channel` is cleared: values for the old keyboard
+    /// mean nothing on the new one, and a peer skips the keyboard while its entry is UNSET
+    /// (§7.7.1 [INFERRED]). Who fills them in again is §7.7.1 [OPEN]. Counter + 1. `None` if
+    /// this keyboard is already linked.
+    pub fn with_keyboard(&self, keyboard_id: u32, keyboard_serial: u32) -> Option<Self> {
+        if self.keyboard_id == keyboard_id && self.keyboard_serial == keyboard_serial {
+            return None;
+        }
+        let mut next = self.clone();
+        next.keyboard_id = keyboard_id;
+        next.keyboard_serial = keyboard_serial;
+        for s in &mut next.slots {
+            s.keyboard_channel = UNSET_CHANNEL;
+        }
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
+    }
+
     /// The same arrangement with `keyboard_link` (keyboard follows the mouse, §5.6.1) set.
     /// Counter + 1, header unchanged. Local policy (maintainer decision 2026-12-09): any peer
     /// may change a group flag; who may is §5.6.4 [OPEN]. `None` if it is already so.

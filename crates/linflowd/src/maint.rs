@@ -24,6 +24,8 @@ pub struct Job {
     pub keyboard: Option<(DeviceIdentity, bool)>,
     /// Read every slot's name and OS (§7.6).
     pub labels: bool,
+    /// List the keyboards on this computer (§7.7.1 picker).
+    pub keyboards: bool,
 }
 
 /// Results, posted back in order; `Done` always comes last.
@@ -32,6 +34,7 @@ pub enum Maint {
     OwnSlot(u8),
     KeyboardSlot(DeviceIdentity, u8),
     Labels(Vec<linflow_ipc::DeviceSlot>),
+    Keyboards(Vec<crate::keyboards::SeenKeyboard>),
     OsWritten,
     Done,
 }
@@ -73,6 +76,14 @@ pub async fn run(dm: DeviceManager, job: Job, tx: mpsc::UnboundedSender<Maint>) 
             }
             Ok(None) => trace!("linked keyboard not on this host; keyboard slot unknown"),
             Err(e) => debug!("keyboard slot read failed: {e:#}"),
+        }
+    }
+    if job.keyboards {
+        match dm.keyboards().await {
+            Ok(k) => {
+                let _ = tx.send(Maint::Keyboards(k));
+            }
+            Err(e) => debug!("keyboard scan failed: {e:#}"),
         }
     }
     if job.labels {

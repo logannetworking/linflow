@@ -175,6 +175,9 @@ struct Daemon {
     nb_hosts: Option<u8>,
     last_slot_check: Instant,
     last_kb_check: Instant,
+    /// List local keyboards at the next maintenance run (§7.7.1 picker): once after start,
+    /// then on request.
+    kb_scan_due: bool,
     /// Wakes the background device search (cached-key start) before its next 5 s rescan.
     bind_now: Arc<Notify>,
     /// Run the slot checks (name, keyboard, labels) on the next device activity.
@@ -320,6 +323,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         nb_hosts: None,
         last_slot_check: Instant::now(),
         last_kb_check: Instant::now(),
+        kb_scan_due: true,
         bind_now,
         slot_check_due: false,
         os_slot_done: false,
@@ -825,6 +829,25 @@ impl Daemon {
                 };
                 let _ = reply.send(answer);
             }
+            dbus::Command::SetLinkedKeyboard { reference, reply } => {
+                let answer = match self.core.set_linked_keyboard(&reference) {
+                    Ok(acts) => {
+                        self.capture_until = Some(Instant::now() + CAPTURE_WINDOW);
+                        self.exec(acts).await;
+                        self.dirty = true;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
+            dbus::Command::RefreshKeyboards { reply } => {
+                self.kb_scan_due = true;
+                if !self.maint_running {
+                    self.start_maintenance(false, false, false);
+                }
+                let _ = reply.send(());
+            }
             dbus::Command::SetKeyboardLink { on, reply } => {
                 let answer = match self.core.set_keyboard_link(on) {
                     Ok(acts) => {
@@ -1214,6 +1237,7 @@ impl Daemon {
             }),
             keyboard,
             labels: full,
+            keyboards: std::mem::take(&mut self.kb_scan_due),
         };
         self.maint_running = true;
         tokio::spawn(maint::run(self.dm.clone(), job, self.maint_tx.clone()));
@@ -1235,6 +1259,25 @@ impl Daemon {
                     debug!(slots = new.len(), "device slot labels updated");
                     self.core.state.slot_labels = new;
                     self.dirty = true;
+                }
+            }
+            Maint::Keyboards(found) => {
+                // The linked keyboard answering here also tells us our slot on it.
+                let linked = self
+                    .core
+                    .state
+                    .arrangement()
+                    .map(|a| (a.keyboard_id, a.keyboard_serial));
+                let mine = found
+                    .iter()
+                    .find(|k| Some((k.devid, k.serial)) == linked)
+                    .and_then(|k| k.our_slot.map(|s| (k.identity(), s)));
+                if crate::keyboards::merge(&mut self.core.state.keyboards, found) {
+                    self.dirty = true;
+                }
+                if let Some((kb, slot)) = mine {
+                    let acts = self.core.set_own_keyboard_slot(kb, slot);
+                    self.exec(acts).await;
                 }
             }
             Maint::OsWritten => self.os_slot_done = true,

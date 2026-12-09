@@ -688,6 +688,44 @@ impl Core {
         self.push_edit(next)
     }
 
+    /// Link another keyboard for the group (spec §7.7.1), chosen by its control-interface
+    /// reference from the keyboards seen here. Fills in our own `keyboard_channel` when we
+    /// know our slot on it; the other hosts' entries start UNSET (§7.7.1 [OPEN]).
+    pub fn set_linked_keyboard(&mut self, reference: &str) -> Result<Vec<Action>, String> {
+        let kb = self
+            .state
+            .keyboards
+            .iter()
+            .find(|k| crate::keyboards::reference(k.identity()) == reference)
+            .cloned()
+            .ok_or("unknown keyboard")?;
+        if !kb.eligible {
+            return Err("that keyboard can't follow the mouse (§7.7.1)".to_owned());
+        }
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        let mut next = a
+            .with_keyboard(kb.devid, kb.serial)
+            .ok_or("already linked")?;
+        if let Some(slot) = kb.our_slot {
+            self.state.own_keyboard = Some(KeyboardSlot {
+                devid: kb.devid,
+                serial: kb.serial,
+                slot,
+            });
+        }
+        if let (Some(own), Some(k)) = (self.own_channel(), self.own_keyboard(&next)) {
+            if let Some(mut c) = next.correction(&self.host_id, own, Some(k), false) {
+                c.counter = next.counter;
+                next = c;
+            }
+        }
+        info!(counter = next.counter, keyboard = %crate::keyboards::display_name(&kb), "pushing linked keyboard (§7.7.1)");
+        self.push_edit(next)
+    }
+
     /// Store `next` and push it to every connected peer.
     fn push_edit(&mut self, next: Arrangement) -> Result<Vec<Action>, String> {
         let mut hosts: Vec<String> = self
@@ -1142,6 +1180,47 @@ mod tests {
         );
         assert_eq!(c.state.arrangement().unwrap().keyboard_link(), !was);
         assert!(c.set_keyboard_link(!was).is_err());
+    }
+
+    /// Spec §7.7.1: choosing a keyboard seen here pushes its identity, clears every host's
+    /// keyboard_channel, then fills in ours; non-eligible and unknown keyboards are refused.
+    #[test]
+    fn sec_7_7_1_set_linked_keyboard() {
+        use crate::keyboards::{SeenKeyboard, reference};
+        let (mut c, _) = added_and_connected();
+        let new = SeenKeyboard {
+            devid: 0x0002_b999,
+            serial: 0x1111_2222,
+            name: "Test keys".into(),
+            eligible: true,
+            our_slot: Some(0),
+        };
+        let bad = SeenKeyboard {
+            devid: 0x0001_b33d,
+            serial: 7,
+            name: "K480".into(),
+            eligible: false,
+            our_slot: Some(0),
+        };
+        c.on_settings("hostA", &settings("present"));
+        c.state.keyboards = vec![new.clone(), bad.clone()];
+        assert!(c.set_linked_keyboard("nope").is_err());
+        assert!(c.set_linked_keyboard(&reference(bad.identity())).is_err());
+        let acts = c.set_linked_keyboard(&reference(new.identity())).unwrap();
+        assert!(
+            acts.iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
+        let a = c.state.arrangement().unwrap();
+        assert_eq!((a.keyboard_id, a.keyboard_serial), (new.devid, new.serial));
+        for s in &a.slots {
+            if s.host_id == c.host_id && a.keyboard_link() {
+                assert_eq!(s.keyboard_channel, 0);
+            } else {
+                assert_eq!(s.keyboard_channel, u32::MAX);
+            }
+        }
+        assert!(c.set_linked_keyboard(&reference(new.identity())).is_err());
     }
 
     /// Review 2026-12-08 L6: invalid host ids are refused, and a session whose peer is not

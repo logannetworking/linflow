@@ -5,7 +5,8 @@
 
 use anyhow::Context;
 use linflow_ipc::{
-    ArrangementStatus, BUS_NAME, DeviceSlot, DeviceStatus, OBJECT_PATH, PeerStatus, Problem, Status,
+    ArrangementStatus, BUS_NAME, DeviceSlot, DeviceStatus, KeyboardStatus, OBJECT_PATH, PeerStatus,
+    Problem, Status,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -32,6 +33,13 @@ pub enum Command {
     SetKeyboardLink {
         on: bool,
         reply: oneshot::Sender<Result<(), String>>,
+    },
+    SetLinkedKeyboard {
+        reference: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    RefreshKeyboards {
+        reply: oneshot::Sender<()>,
     },
     Restart {
         reply: oneshot::Sender<()>,
@@ -124,6 +132,23 @@ impl Iface {
         let (reply, answer) = oneshot::channel();
         self.send(Command::SetCtrlRequired { on, reply })?;
         Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    #[zbus(property)]
+    fn keyboards(&self) -> Vec<KeyboardStatus> {
+        self.rx.borrow().keyboards.clone()
+    }
+
+    async fn set_linked_keyboard(&self, reference: String) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SetLinkedKeyboard { reference, reply })?;
+        Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    async fn refresh_keyboards(&self) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::RefreshKeyboards { reply })?;
+        Self::wait(answer).await
     }
 
     async fn set_keyboard_link(&self, on: bool) -> fdo::Result<()> {
@@ -273,6 +298,9 @@ async fn emit_diff(iface: &InterfaceRef<Iface>, prev: &Status, cur: &Status) -> 
     }
     if prev.device_slots != cur.device_slots {
         i.device_slots_changed(em).await?;
+    }
+    if prev.keyboards != cur.keyboards {
+        i.keyboards_changed(em).await?;
     }
     Ok(())
 }

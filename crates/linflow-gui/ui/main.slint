@@ -462,6 +462,12 @@ export component MainWindow inherits Window {
     in-out property <bool> ctrl-required;
     // The Flow group's keyboard link (§5.6.1).
     in-out property <bool> keyboard-link;
+    // Linked-keyboard picker (spec §7.7.1): names, references ("" = not choosable), selection.
+    in property <[string]> kb-names;
+    in property <[string]> kb-refs;
+    in-out property <int> kb-index;
+    in property <bool> kb-pickable;
+    callback kb-chosen(string);
     callback zoom-chosen(int);
     // Daemon settings (docs/GUI.md §4). Keys are the dotted names of linflow_ipc::settings.
     in-out property <DaemonSettings> cfg;
@@ -691,6 +697,22 @@ export component MainWindow inherits Window {
                             checked <=> root.keyboard-link;
                             enabled: root.daemon-up && root.boxes.length >= 2;
                             toggled => { root.set-kb-link(self.checked); }
+                        }
+                    }
+                    if root.keyboard-link: SettingRow {
+                        label: "Keyboard";
+                        note: "";
+                        info-urgent: true;
+                        info-title: "Changes every computer";
+                        info: "Which keyboard follows the mouse, for every computer. Lists keyboards seen on this computer that are paired with two or more computers.";
+                        ComboBox {
+                            width: (220px * Theme.zoom);
+                            model: root.kb-names;
+                            current-index: root.kb-index;
+                            enabled: root.daemon-up && root.kb-pickable;
+                            selected(v) => {
+                                root.kb-chosen(root.kb-refs[self.current-index]);
+                            }
                         }
                     }
                     SettingRow {

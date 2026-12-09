@@ -69,6 +69,8 @@ pub struct View {
     pub ctrl_required: bool,
     /// The group's keyboard link (§5.6.1), shown and set by the settings switch.
     pub keyboard_link: bool,
+    /// Linked-keyboard picker (spec §7.7.1).
+    pub kb_picker: KbPicker,
     pub boxes: Vec<ComputerBox>,
     pub rows: Vec<SlotRow>,
     /// "Keyboard follows the mouse · Clipboard sharing off · …"
@@ -139,6 +141,55 @@ fn side_of(s: &Status, host: &str) -> String {
     side.to_owned()
 }
 
+/// The linked-keyboard picker's entries (spec §7.7.1): keyboards that may be linked, plus the
+/// linked one if it is not among them, shown by name if it was ever seen here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KbPicker {
+    pub names: Vec<String>,
+    /// Reference per entry; empty for an entry that can't be chosen.
+    pub refs: Vec<String>,
+    /// The linked keyboard's entry, -1 if none.
+    pub index: i32,
+    /// Anything to choose from.
+    pub enabled: bool,
+}
+
+impl KbPicker {
+    pub fn from_status(s: &Status) -> Self {
+        let mut names = vec![];
+        let mut refs = vec![];
+        let mut index = -1;
+        if let Some(k) = s.keyboards.iter().find(|k| k.linked && !k.eligible) {
+            names.push(if k.name.is_empty() {
+                "Keyboard not seen on this computer".to_owned()
+            } else {
+                format!("{} (can't follow from here)", k.name)
+            });
+            refs.push(String::new());
+            index = 0;
+        }
+        for k in s.keyboards.iter().filter(|k| k.eligible) {
+            if k.linked {
+                index = i32::try_from(names.len()).unwrap_or(-1);
+            }
+            names.push(k.name.clone());
+            refs.push(k.reference.clone());
+        }
+        let enabled = refs.iter().any(|r| !r.is_empty());
+        if names.is_empty() {
+            names.push("No compatible keyboard".to_owned());
+            refs.push(String::new());
+            index = 0;
+        }
+        Self {
+            names,
+            refs,
+            index,
+            enabled,
+        }
+    }
+}
+
 fn flags_line(s: &Status) -> String {
     let a = &s.arrangement;
     if !a.known {
@@ -172,6 +223,7 @@ impl View {
                 can_rearrange: false,
                 ctrl_required: false,
                 keyboard_link: false,
+                kb_picker: KbPicker::default(),
                 boxes: vec![],
                 rows: vec![],
                 flags: String::new(),
@@ -364,6 +416,7 @@ impl View {
                 && matches!(s.arrangement.layout.as_str(), "horizontal" | "vertical"),
             ctrl_required: s.arrangement.ctrl_required,
             keyboard_link: s.arrangement.keyboard_link,
+            kb_picker: KbPicker::from_status(s),
             boxes,
             rows,
             flags: flags_line(s),
@@ -517,6 +570,39 @@ mod tests {
             },
         ];
         s
+    }
+
+    /// Spec §7.7.1: eligible keyboards are listed; a linked keyboard that is not eligible
+    /// here is shown but can't be chosen; nothing eligible shows a placeholder.
+    #[test]
+    fn sec_7_7_1_keyboard_picker_entries() {
+        use linflow_ipc::KeyboardStatus;
+        let kb = |r: &str, n: &str, eligible: bool, linked: bool| KeyboardStatus {
+            reference: r.into(),
+            name: n.into(),
+            eligible,
+            linked,
+        };
+        let mut s = configured("linux-a");
+        s.keyboards = vec![
+            kb("a", "MX Keys S", true, true),
+            kb("b", "K380", true, false),
+        ];
+        let p = KbPicker::from_status(&s);
+        assert_eq!(p.names, ["MX Keys S", "K380"]);
+        assert_eq!(p.index, 0);
+        assert!(p.enabled);
+
+        s.keyboards = vec![kb("z", "", false, true), kb("b", "K380", true, false)];
+        let p = KbPicker::from_status(&s);
+        assert_eq!(p.names, ["Keyboard not seen on this computer", "K380"]);
+        assert_eq!(p.refs, ["", "b"]);
+        assert_eq!(p.index, 0);
+
+        s.keyboards = vec![kb("c", "K480", false, false)];
+        let p = KbPicker::from_status(&s);
+        assert_eq!(p.names, ["No compatible keyboard"]);
+        assert!(!p.enabled);
     }
 
     #[test]

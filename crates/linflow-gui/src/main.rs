@@ -20,7 +20,7 @@ use std::rc::Rc;
 use ksni::TrayMethods;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use crate::prefs::{Prefs, Theme, ZOOM_STEPS, zoom_index};
@@ -140,6 +140,22 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_can_rearrange(v.can_rearrange);
     w.set_ctrl_required(v.ctrl_required);
     w.set_keyboard_link(v.keyboard_link);
+    w.set_kb_names(model(
+        v.kb_picker
+            .names
+            .iter()
+            .map(|n| slint::SharedString::from(n.as_str()))
+            .collect(),
+    ));
+    w.set_kb_refs(model(
+        v.kb_picker
+            .refs
+            .iter()
+            .map(|n| slint::SharedString::from(n.as_str()))
+            .collect(),
+    ));
+    w.set_kb_index(v.kb_picker.index);
+    w.set_kb_pickable(v.kb_picker.enabled);
     w.set_flags(v.flags.as_str().into());
     w.set_boxes(model(
         v.boxes
@@ -484,7 +500,33 @@ fn main() -> anyhow::Result<()> {
     window.on_settings_opened({
         let weak = window.as_weak();
         let rt = rt.handle().clone();
-        move || refresh_settings(&rt, weak.clone())
+        move || {
+            refresh_settings(&rt, weak.clone());
+            // Look for keyboards now; the list updates when the scan is done.
+            rt.spawn(async {
+                if let Err(e) = client::refresh_keyboards().await {
+                    debug!("keyboard refresh: {e}");
+                }
+            });
+        }
+    });
+    window.on_kb_chosen({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |reference| {
+            if reference.is_empty() {
+                return;
+            }
+            let weak = weak.clone();
+            let reference = reference.to_string();
+            rt.spawn(async move {
+                let msg = client::set_linked_keyboard(&reference).await.err();
+                let _ = weak.upgrade_in_event_loop(move |w| match msg {
+                    Some(e) => w.set_settings_error(format!("Keyboard not changed: {e}").into()),
+                    None => w.set_settings_error("".into()),
+                });
+            });
+        }
     });
     window.on_set_bool({
         let weak = window.as_weak();

@@ -60,6 +60,7 @@ Interface `io.github.logannetworking.Linflow1`. Versioned: a breaking change add
 | `Arrangement` | `(bsua(suu)bbbb)` | known, layout, counter, slots [(host_id, channel, keyboard_channel)], copy_paste, drag_drop, keyboard_link, ctrl_required |
 | `Problems` | `a(ssss)` | active §9.8 conditions: code, spec section, host, message |
 | `DeviceSlots` | `a(ybsyyqq)` | per Easy-Switch slot: slot, paired, name, OS type/major/minor/patch, read from the device (0x1815 fn 1/3/7, §7.6) while it is here and cached in `state.json` |
+| `Keyboards` | `a(ssbb)` | linked-keyboard picker (§7.7.1): opaque reference (first 8 bytes of the identity's `key_id`, hex; never devid/serial), name, eligible, linked. Every keyboard seen on this computer (kept in `state.json`), plus the linked one if never seen here |
 
 The exact types and problem codes are defined in `crates/linflow-ipc`.
 
@@ -72,6 +73,8 @@ The exact types and problem codes are defined in `crates/linflow-ipc`.
 | `SetArrangement(s layout, as order)` | "horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards |
 | `SetCtrlRequired(b)` | group flag `ctrl_key` (§5.6.1), pushed as a non-owner edit like `SetArrangement`; verified live against macOS (both directions) |
 | `SetKeyboardLink(b)` | group flag `keyboard_link` (§5.6.1), pushed like `SetCtrlRequired`; turning it on also fills in our keyboard slot when known |
+| `SetLinkedKeyboard(s reference)` | link that keyboard for the group (§7.7.1): pushes its identity, clears every `keyboard_channel`, fills in ours when known. Only eligible keyboards |
+| `RefreshKeyboards()` | scan local keyboards now (0x0005 name/type, 0x1815 bus types); the result arrives as a `Keyboards` change. The GUI calls it when Settings opens |
 | `Restart()` | clean shutdown, then re-exec of the same binary and arguments (same PID, so systemd keeps tracking it). Replies first |
 | `Leave()` | *deferred* (see §6): remove this computer from Flow by pushing the §8.8 removal form |
 
@@ -115,9 +118,10 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
   `policy.keyboard_follow` veto is config.toml only), hold Ctrl to cross, sharing, appearance. "Show
   advanced settings" reveals crossing details (incl. flow out), network, slot labels, device,
   and a diagnostics card (daemon state, key id, arrangement counter). There is no Details page.
-- The linked keyboard is the one the group's arrangement names (`keyboard_id`, chosen in the
-  vendor app); linflow offers no keyboard picker (changing it would be another [OPEN]
-  non-owner edit).
+- Keyboard picker (shown while keyboard link is on): keyboards seen on this computer that pass
+  the §7.7.1 test (a keyboard, not excluded, current slot not on USB, two or more wireless
+  pairings), by name. A linked keyboard that isn't eligible here is shown but can't be chosen;
+  none eligible shows "No compatible keyboard". Choosing one is a group edit, like Ctrl.
 
 ## 5. UI notes from spec §9
 

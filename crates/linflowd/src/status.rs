@@ -155,7 +155,41 @@ pub fn build(i: &Inputs) -> Status {
         arrangement,
         problems,
         device_slots: core.state.slot_labels.clone(),
+        keyboards: keyboards(core),
     }
+}
+
+/// The picker's keyboards: every one seen here, plus the linked one if it was never seen here
+/// (spec §7.7.1: a client keeps an unknown `keyboard_id` unchanged).
+fn keyboards(core: &Core) -> Vec<linflow_ipc::KeyboardStatus> {
+    use crate::keyboards::{display_name, reference};
+    let linked = core
+        .state
+        .arrangement()
+        .filter(|a| a.keyboard_id != 0 && a.keyboard_id != u32::MAX)
+        .map(|a| (a.keyboard_id, a.keyboard_serial));
+    let mut out: Vec<linflow_ipc::KeyboardStatus> = core
+        .state
+        .keyboards
+        .iter()
+        .map(|k| linflow_ipc::KeyboardStatus {
+            reference: reference(k.identity()),
+            name: display_name(k),
+            eligible: k.eligible,
+            linked: linked == Some((k.devid, k.serial)),
+        })
+        .collect();
+    if let Some((devid, serial)) = linked {
+        if !out.iter().any(|k| k.linked) {
+            out.push(linflow_ipc::KeyboardStatus {
+                reference: reference(linflow_proto::device_key::DeviceIdentity { devid, serial }),
+                name: String::new(),
+                eligible: false,
+                linked: true,
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

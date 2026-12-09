@@ -37,6 +37,10 @@ pub struct State {
     /// M4; local policy).
     #[serde(default)]
     pub removed_by: BTreeSet<String>,
+    /// Keyboards seen on this computer, for the linked-keyboard picker (spec §7.7.1; local
+    /// policy). Never pruned.
+    #[serde(default)]
+    pub keyboards: Vec<crate::keyboards::SeenKeyboard>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

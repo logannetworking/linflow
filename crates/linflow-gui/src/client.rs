@@ -25,6 +25,7 @@ async fn fetch(p: &LinflowProxy<'_>) -> zbus::Result<Status> {
         problems: p.problems().await?,
         // Older daemons lack it: show no labels rather than failing.
         device_slots: p.device_slots().await.unwrap_or_default(),
+        keyboards: p.keyboards().await.unwrap_or_default(),
     })
 }
 
@@ -49,6 +50,24 @@ pub async fn set_ctrl_required(on: bool) -> Result<(), String> {
     proxy()
         .await?
         .set_ctrl_required(on)
+        .await
+        .map_err(user_message)
+}
+
+/// Link another keyboard for the group, by its reference from `Keyboards`.
+pub async fn set_linked_keyboard(reference: &str) -> Result<(), String> {
+    proxy()
+        .await?
+        .set_linked_keyboard(reference)
+        .await
+        .map_err(user_message)
+}
+
+/// Ask the daemon to look for keyboards on this computer now.
+pub async fn refresh_keyboards() -> Result<(), String> {
+    proxy()
+        .await?
+        .refresh_keyboards()
         .await
         .map_err(user_message)
 }

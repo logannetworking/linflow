@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, info, trace, warn};
 
 use crate::config::DeviceConfig;
+use crate::keyboards::{self, KIND_KEYBOARD, SeenKeyboard};
 
 /// A Flow-capable device found on this host, with its derived key.
 #[derive(Debug, Clone)]
@@ -51,6 +52,7 @@ enum Cmd {
     KeyboardSlot(DeviceIdentity, bool, Reply<Option<u8>>),
     SetOs(HostOs, Reply<bool>),
     SlotLabels(Reply<Vec<SlotLabel>>),
+    Keyboards(Reply<Vec<SeenKeyboard>>),
 }
 
 /// Cheap, cloneable handle to the device thread.
@@ -127,6 +129,12 @@ impl DeviceManager {
     /// while the device is on this host.
     pub async fn slot_labels(&self) -> anyhow::Result<Vec<SlotLabel>> {
         self.ask(Cmd::SlotLabels).await
+    }
+
+    /// Every keyboard on this computer now, with the §7.7.1 listing test applied. Slow (probes
+    /// each receiver index): run from maintenance or on request only.
+    pub async fn keyboards(&self) -> anyhow::Result<Vec<SeenKeyboard>> {
+        self.ask(Cmd::Keyboards).await
     }
 
     pub async fn set_slot_name(
@@ -209,6 +217,9 @@ impl Worker {
                     });
                     let _ = r.send(res);
                 }
+                Cmd::Keyboards(r) => {
+                    let _ = r.send(Ok(self.keyboards()));
+                }
                 Cmd::SetName(name, shorter, r) => {
                     let res = self.slot_call("slot name", |d| d.set_host_name(&name, shorter));
                     let _ = r.send(res);
@@ -254,6 +265,52 @@ impl Worker {
         }
         self.handles = handles;
         Ok(found)
+    }
+
+    /// Spec §7.7.1: local keyboards (0x0005 type 0) with their slots' bus types. The shared
+    /// mouse is skipped.
+    fn keyboards(&mut self) -> Vec<SeenKeyboard> {
+        let mouse = self
+            .selected
+            .and_then(|id| self.handles.iter().find(|h| h.identity == id))
+            .map(|h| h.candidate.clone());
+        let mut out = Vec::new();
+        for c in find_change_host_devices() {
+            if mouse.as_ref() == Some(&c) {
+                continue;
+            }
+            let Ok(t) = Hidraw::open(&c.node.path) else {
+                continue;
+            };
+            let mut dev = Device::new(t, c.device_index);
+            dev.set_timeout(Duration::from_millis(500));
+            let Ok(fw) = dev.firmware_info() else {
+                continue;
+            };
+            if dev.device_kind().ok() != Some(KIND_KEYBOARD) {
+                continue;
+            }
+            let id = DeviceIdentity::from_firmware(fw.transport, fw.wpid(), fw.unit_id);
+            let name = dev.device_name().unwrap_or_default();
+            let current = dev.host_info().ok().map(|i| i.current_host);
+            let buses = dev.host_buses().unwrap_or_default();
+            let eligible = current.is_some_and(|cur| keyboards::eligible(id.devid, &buses, cur));
+            debug!(
+                %name,
+                devid = format_args!("{:#x}", id.devid),
+                eligible,
+                ?buses,
+                "keyboard seen (§7.7.1)"
+            );
+            out.push(SeenKeyboard {
+                devid: id.devid,
+                serial: id.serial,
+                name,
+                eligible,
+                our_slot: current,
+            });
+        }
+        out
     }
 
     fn mouse(&mut self) -> anyhow::Result<&mut Handle> {

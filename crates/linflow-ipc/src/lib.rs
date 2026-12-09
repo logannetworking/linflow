@@ -181,6 +181,19 @@ impl DeviceSlot {
     }
 }
 
+/// A keyboard for the linked-keyboard picker (spec §7.7.1): one seen on this computer, or the
+/// one the arrangement links. Identified by an opaque `reference`, never devid/serial.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
+pub struct KeyboardStatus {
+    pub reference: String,
+    /// Display name; for a linked keyboard never seen here, empty.
+    pub name: String,
+    /// May be offered in the picker (§7.7.1 listing test).
+    pub eligible: bool,
+    /// The arrangement links this keyboard.
+    pub linked: bool,
+}
+
 /// An active condition worth showing the user (spec §9.8). Stays listed while it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type, Value, OwnedValue)]
 pub struct Problem {
@@ -224,6 +237,8 @@ pub struct Status {
     pub problems: Vec<Problem>,
     /// Labels of every Easy-Switch slot, from the device (may be empty if never read).
     pub device_slots: Vec<DeviceSlot>,
+    /// Keyboards for the linked-keyboard picker.
+    pub keyboards: Vec<KeyboardStatus>,
 }
 
 impl Status {
@@ -238,6 +253,7 @@ impl Status {
             peers: vec![],
             arrangement: ArrangementStatus::default(),
             device_slots: vec![],
+            keyboards: vec![],
             problems: vec![Problem {
                 code: problem::DEVICE_NOT_HERE.to_owned(),
                 section: "§7.1".to_owned(),
@@ -275,6 +291,16 @@ pub trait Linflow {
     fn problems(&self) -> zbus::Result<Vec<Problem>>;
     #[zbus(property)]
     fn device_slots(&self) -> zbus::Result<Vec<DeviceSlot>>;
+    #[zbus(property)]
+    fn keyboards(&self) -> zbus::Result<Vec<KeyboardStatus>>;
+
+    /// Link another keyboard for the whole Flow group (spec §7.7.1), by its `reference` from
+    /// the `Keyboards` property. Pushed to connected peers.
+    fn set_linked_keyboard(&self, reference: &str) -> zbus::Result<()>;
+
+    /// Look for keyboards on this computer now (slow; the result arrives as a `Keyboards`
+    /// change).
+    fn refresh_keyboards(&self) -> zbus::Result<()>;
 
     /// Rearrange: `layout` is "horizontal" or "vertical"; `order` lists the arrangement's
     /// computers by host id, left→right (or top→bottom), each exactly once. Pushed to connected
