@@ -87,7 +87,7 @@ sessions. Raw logs are local only; nothing below contains secrets.
   sent no SettingsPacket or acknowledgement, only flow traffic (SetCurrentHost, InitiateFlow). Two
   pushes 2 s apart (counter 24 then 25) were both taken. Never sent: corner layouts (still [OPEN]).
 - **§7.6.2 shorter names, answered live 2026-12-08 (Bolt mouse).** A plain shorter write works:
-  our slot went from "Logitech Bolt receiver" (22 bytes) to `myhost` (13), read back exactly
+  our slot went from "Logitech Bolt receiver" (22 bytes) to a 13-byte hostname, read back exactly
   with `name_len` 13, and stayed through flow out/in. No padding or terminator was needed. (Every
   fn 4 long report already NUL-fills the rest of its 14-byte chunk.) The macOS peer's Flow screen
   shows our host id either way, so the slot name is only cosmetic. Still open: the Mac's Options+

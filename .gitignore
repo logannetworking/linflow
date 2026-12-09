@@ -5,3 +5,5 @@
 /packaging/arch/linflow/
 /packaging/arch/*.pkg.tar*
 .claude/settings.local.json
+CLAUDE.md
+KICKOFF.md

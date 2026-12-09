@@ -1,0 +1,83 @@
+# linflow
+
+A Linux client for **Logitech Flow**: move one mouse (and its paired keyboard) between a Linux
+computer and Windows or macOS computers on the same network, by pushing the pointer past a
+screen edge.
+
+linflow is an independent, open-source (GPL-3.0-or-later) project. It is **not affiliated with,
+endorsed by or supported by Logitech**. "Logitech" and "Flow" are trademarks of their owners and
+are used here only to say what linflow works with.
+
+## Status
+
+Early, but in daily use against macOS. Works today:
+
+- Joining an existing Flow group, or adding this computer from linflow itself
+- Crossing edges in both directions, with the keyboard following the mouse
+- Rearranging computers and the "hold Ctrl to cross" setting, shared with the other computers
+- A settings window and tray icon (KDE Plasma on Wayland)
+
+Not done or not tested yet: Windows peers (expected to work, untested), groups of three
+computers, removing a computer from linflow, Bluetooth-connected mice, desktops other than KDE.
+Clipboard and drag-and-drop sharing are not implemented and stay off.
+
+## Requirements
+
+- A Flow-capable Logitech mouse on a Unifying or Bolt receiver, already paired with this computer
+  on one Easy-Switch channel and with your other computers on others
+- Logi Options+ with Flow on the other computers
+- Linux with KDE Plasma 6 (Wayland), systemd user sessions
+
+## Install (Arch / CachyOS)
+
+```
+git clone https://github.com/logannetworking/linflow
+cd linflow/packaging/arch
+makepkg -si
+```
+
+Then:
+
+1. Open **linflow** from your app menu. It starts the background service.
+2. If ufw or firewalld is on, allow linflow: `sudo ufw allow linflow`, or
+   `sudo firewall-cmd --permanent --add-service=linflow && sudo firewall-cmd --reload`.
+3. Switch the mouse to this computer once, then either click **Add a computer** in linflow, or
+   add this computer from Logi Options+ → Flow on another computer.
+
+Other distributions: `cargo build --release` builds `linflowd` (the service) and `linflow-gui`;
+see `packaging/arch/PKGBUILD` for the files to install (udev rule, systemd user unit, desktop
+file).
+
+## How it was built
+
+linflow is a clean-room implementation. The protocol is described only by `spec/`, written from
+observed network and device behaviour; the implementation follows that text and its evidence
+labels, and never uses Logitech software or other reimplementations. Open protocol questions are
+in `docs/QUESTIONS.md`.
+
+Two safety rules are enforced in code:
+
+- The HID++ command that would irreversibly reset the mouse's Flow pairing
+  (feature 0x0021, function 2) can never be sent; a test guards this.
+- The mouse's pairing secret never leaves the computer and is never logged. The derived key is
+  cached in `~/.local/state/linflow/device.key` (mode 0600) so the service can start while the
+  mouse is on another computer.
+
+## Layout
+
+```
+crates/linflow-proto    protocol core (no I/O)
+crates/linflow-hidpp    HID++ 2.0 codec and hidraw transport
+crates/linflowd         the service: discovery, sessions, edge crossing, desktop integration
+crates/linflow-ipc      D-Bus interface between the service and the GUI
+crates/linflow-gui      settings window and tray icon (Slint)
+crates/linflow-testvectors  test helper for spec/vectors/vectors.json
+spec/                   protocol description
+docs/                   design notes, test plan, open questions
+dist/                   systemd unit, udev rule, firewall profiles, desktop file, icon
+packaging/arch/         PKGBUILD
+```
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.

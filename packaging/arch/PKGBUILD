@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Arch / CachyOS package for linflow, built from git.
-# Local build from this checkout:  cd packaging/arch && makepkg -si
-# Before publishing to the AUR: point source= at the public repository and set url=.
+# Builds from https://github.com/logannetworking/linflow. To build this checkout instead:
+#   cd packaging/arch && LINFLOW_SOURCE="git+file://$(realpath ../..)" makepkg -si
 # udev: pacman's 35-systemd-udev-reload hook reloads and re-triggers devices, so no udevadm call
 # here. Future .deb/.rpm postinst scripts must run `udevadm control --reload` and
 # `udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input
@@ -12,7 +12,7 @@ pkgver=r0
 pkgrel=1
 pkgdesc="Unofficial clean-room Linux client for Logitech Flow (mouse/keyboard handoff between computers)"
 arch=(x86_64 aarch64)
-url="https://example.invalid/linflow" # TODO: public repository URL
+url="https://github.com/logannetworking/linflow"
 license=(GPL-3.0-or-later)
 # linflow-gui (Slint, software/femtovg renderer via winit): fontconfig, freetype, X11/Wayland libs.
 depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr)
@@ -26,8 +26,7 @@ provides=(linflow)
 conflicts=(linflow)
 backup=(etc/ufw/applications.d/linflow)
 install=linflow.install
-# TODO: replace with the public repository, e.g. git+https://…/linflow.git
-source=("linflow::git+file://$(realpath "$startdir/../..")")
+source=("linflow::${LINFLOW_SOURCE:-git+https://github.com/logannetworking/linflow.git}")
 sha256sums=(SKIP)
 
 pkgver() {
