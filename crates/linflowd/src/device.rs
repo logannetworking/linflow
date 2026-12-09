@@ -48,7 +48,7 @@ enum Cmd {
         reply: Reply<()>,
     },
     SetName(String, ShorterName, Reply<NameWrite>),
-    KeyboardSlot(DeviceIdentity, Reply<Option<u8>>),
+    KeyboardSlot(DeviceIdentity, bool, Reply<Option<u8>>),
     SetOs(HostOs, Reply<bool>),
     SlotLabels(Reply<Vec<SlotLabel>>),
 }
@@ -109,8 +109,13 @@ impl DeviceManager {
     }
 
     /// The linked keyboard's current slot, if it is on this host now (0x1814 fn 0).
-    pub async fn keyboard_slot(&self, kb: DeviceIdentity) -> anyhow::Result<Option<u8>> {
-        self.ask(|reply| Cmd::KeyboardSlot(kb, reply)).await
+    /// `force` probes even if the keyboard was not found recently.
+    pub async fn keyboard_slot(
+        &self,
+        kb: DeviceIdentity,
+        force: bool,
+    ) -> anyhow::Result<Option<u8>> {
+        self.ask(|reply| Cmd::KeyboardSlot(kb, force, reply)).await
     }
 
     /// Write our OS record to our own slot on the shared device (idempotent).
@@ -143,7 +148,13 @@ struct Worker {
     cfg: DeviceConfig,
     handles: Vec<Handle>,
     selected: Option<DeviceIdentity>,
+    /// The last keyboard search that found nothing (review L3: the probe is slow).
+    kb_miss: Option<(DeviceIdentity, std::time::Instant)>,
 }
+
+/// Local policy (review L3): after a miss, don't probe for the linked keyboard again this soon
+/// unless it is active on this host.
+const KB_MISS_HOLD: Duration = Duration::from_secs(60);
 
 impl Worker {
     fn new(cfg: DeviceConfig) -> Self {
@@ -151,6 +162,7 @@ impl Worker {
             cfg,
             handles: Vec::new(),
             selected: None,
+            kb_miss: None,
         }
     }
 
@@ -177,8 +189,8 @@ impl Worker {
                 } => {
                     let _ = reply.send(self.switch(channel, keyboard));
                 }
-                Cmd::KeyboardSlot(kb, r) => {
-                    let _ = r.send(Ok(self.keyboard_slot(kb)));
+                Cmd::KeyboardSlot(kb, force, r) => {
+                    let _ = r.send(Ok(self.keyboard_slot(kb, force)));
                 }
                 Cmd::SetOs(os, r) => {
                     let res = self.slot_call("slot OS", |d| d.set_host_os(os));
@@ -326,9 +338,20 @@ impl Worker {
     }
 
     /// The linked keyboard's current slot, if it answers on this host now.
-    fn keyboard_slot(&mut self, kb_id: DeviceIdentity) -> Option<u8> {
+    fn keyboard_slot(&mut self, kb_id: DeviceIdentity, force: bool) -> Option<u8> {
         if !self.handles.iter().any(|h| h.identity == kb_id) {
+            let recent_miss = self
+                .kb_miss
+                .is_some_and(|(id, t)| id == kb_id && t.elapsed() < KB_MISS_HOLD);
+            if recent_miss && !force {
+                return None;
+            }
             self.find_keyboard(kb_id);
+            if !self.handles.iter().any(|h| h.identity == kb_id) {
+                self.kb_miss = Some((kb_id, std::time::Instant::now()));
+                return None;
+            }
+            self.kb_miss = None;
         }
         let kb = self.handles.iter_mut().find(|h| h.identity == kb_id)?;
         kb.dev.host_info().ok().map(|i| i.current_host)

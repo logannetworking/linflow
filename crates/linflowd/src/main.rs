@@ -8,6 +8,7 @@ mod desktop;
 mod device;
 mod flow;
 mod keycache;
+mod maint;
 mod net;
 mod run;
 mod session;

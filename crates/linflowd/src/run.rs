@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
-use linflow_hidpp::{Connection, ConnectionWatcher, HostOs, NameWrite};
+use linflow_hidpp::{Connection, ConnectionWatcher, HostOs};
 use linflow_ipc::Status;
 use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
@@ -22,7 +22,7 @@ use linflow_proto::session::{
     DeviceInner, GlobalInner, SessionPacket, open_device_frame, seal_device_frame, wrap_device_data,
 };
 use tokio::sync::{Notify, mpsc, watch};
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, info, warn};
 
 use crate::config::Config;
 use crate::core::{Action, Core, valid_own_host_id};
@@ -32,40 +32,12 @@ use crate::desktop::kde::Kde;
 use crate::device::{DeviceManager, Found, key_for};
 use crate::flow::{EdgeCtx, Flow, FlowAction};
 use crate::keycache;
+use crate::maint::{self, Job, Maint};
 use crate::net::{self, Datagram, Discovery, Filter};
 use crate::session::{self, SessCmd, SessEvent, SessionParams};
 use crate::settings;
 use crate::state::State;
 use crate::status;
-
-/// Report a slot-name write (§7.6.2). Shorter-name outcomes answer an [OPEN] question, so they
-/// are logged at `warn` with what the device read back (names are not secret).
-fn log_name_write(outcome: &NameWrite) {
-    match outcome {
-        NameWrite::Written => info!("wrote this host's name to its device slot (0x1815)"),
-        NameWrite::WrittenPadded {
-            plain_read_back,
-            padded_read_back,
-        } => warn!(
-            %plain_read_back,
-            %padded_read_back,
-            "slot name: shorter name stored NUL-terminated within the old length (§7.6.2 [OPEN])"
-        ),
-        NameWrite::NotApplied {
-            plain_read_back,
-            padded_read_back,
-        } => warn!(
-            %plain_read_back,
-            %padded_read_back,
-            "slot name: shorter name did not read back, plain or NUL-padded (§7.6.2 [OPEN])"
-        ),
-        NameWrite::SkippedShorter => info!(
-            "slot name not written: shorter than the stored one (§7.6.2 [OPEN]; \
-             policy.shorter_slot_name = \"skip\")"
-        ),
-        NameWrite::Unchanged | NameWrite::NotWritable => {}
-    }
-}
 
 /// How long to log peers' packets after we push a non-owner edit.
 const CAPTURE_WINDOW: Duration = Duration::from_secs(10);
@@ -205,6 +177,9 @@ struct Daemon {
     /// Run the slot checks (name, keyboard, labels) on the next device activity.
     slot_check_due: bool,
     os_slot_done: bool,
+    /// A maintenance task is running (at most one, review L3).
+    maint_running: bool,
+    maint_tx: mpsc::UnboundedSender<Maint>,
     rng: OsEntropy,
     kc_path: PathBuf,
     state_path: PathBuf,
@@ -326,6 +301,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Incoming>();
     let (link_tx, mut link_rx) = mpsc::unbounded_channel::<Connection>();
     let (saver, writer) = spawn_state_writer(state_path.clone());
+    let (maint_tx, mut maint_rx) = mpsc::unbounded_channel::<Maint>();
     let mut d = Daemon {
         flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
         core,
@@ -342,6 +318,8 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         bind_now,
         slot_check_due: false,
         os_slot_done: false,
+        maint_running: false,
+        maint_tx,
         rng: OsEntropy,
         kc_path,
         state_path: state_path.clone(),
@@ -384,6 +362,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             Some(cmd) = cmd_rx.recv() => d.on_command(cmd).await,
             Some(c) = link_rx.recv() => d.on_link(c),
             Some(h) = hello_rx.recv() => d.on_incoming(h),
+            Some(m) = maint_rx.recv() => d.on_maint(m).await,
             Some(f) = dev_rx.recv() => {
                 if let Err(e) = d.on_device_ready(f).await {
                     warn!("device bind failed: {e:#}");
@@ -973,16 +952,12 @@ impl Daemon {
                     self.slot_check_due = true;
                 }
                 self.flow.on_local_device_activity();
-                if self.slot_check_due || self.last_slot_check.elapsed() > Duration::from_secs(30) {
+                if (self.slot_check_due || self.last_slot_check.elapsed() > Duration::from_secs(30))
+                    && !self.maint_running
+                {
                     self.slot_check_due = false;
                     self.last_slot_check = Instant::now();
-                    if let Ok(info) = self.dm.host_info().await {
-                        let acts = self.core.set_own_slot_from_device(info.current_host);
-                        self.exec(acts).await;
-                    }
-                    self.maybe_name_slot().await;
-                    self.check_keyboard_slot().await;
-                    self.read_slot_labels().await;
+                    self.start_maintenance(true, true, false);
                 }
             }
             DesktopEvent::KeyboardActivity => {
@@ -990,9 +965,10 @@ impl Daemon {
                 // HID++ only while awake). Re-check at most once a minute once known.
                 let due = self.core.state.own_keyboard.is_none()
                     || self.last_kb_check.elapsed() > Duration::from_secs(60);
-                if due {
+                if due && !self.maint_running {
                     self.last_kb_check = Instant::now();
-                    self.check_keyboard_slot().await;
+                    // Active here right now: probe even after a recent miss.
+                    self.start_maintenance(false, false, true);
                 }
             }
             DesktopEvent::EdgeHit { edge, position } => {
@@ -1168,112 +1144,71 @@ impl Daemon {
         self.core.state.save(&self.state_path)?;
         info!(slot, nb_hosts = f.host_info.nb_hosts, key_id = ?self.key.key_id, "device ready");
         self.flow.on_local_device_activity(); // the scan just reached it on our receiver
-        self.maybe_name_slot().await;
-        self.check_keyboard_slot().await;
-        self.read_slot_labels().await;
+        if self.maint_running {
+            self.slot_check_due = true;
+        } else {
+            self.start_maintenance(false, true, false);
+        }
         Ok(())
     }
 
     /// Refresh the cached slot names/OS (§7.6, read-only; cosmetic, for the control interface).
     /// Runs after our own slot was labelled, so our entry shows what we wrote.
-    async fn read_slot_labels(&mut self) {
-        match self.dm.slot_labels().await {
-            // A device that is not answering on this channel can report no slots; keep the
-            // cached labels rather than blank the table (local policy).
-            Ok(labels) if labels.is_empty() => debug!("device reported no slots; labels kept"),
-            Ok(labels) => {
-                let new: Vec<linflow_ipc::DeviceSlot> = labels
-                    .into_iter()
-                    .map(|l| {
-                        let os = l.os.unwrap_or(HostOs {
-                            os_type: 0,
-                            major: 0,
-                            minor: 0,
-                            patch: 0,
-                        });
-                        linflow_ipc::DeviceSlot {
-                            slot: l.host_index,
-                            paired: l.paired,
-                            name: l.name,
-                            os_type: os.os_type,
-                            os_major: os.major,
-                            os_minor: os.minor,
-                            os_patch: os.patch,
-                        }
-                    })
-                    .collect();
-                let names: Vec<&str> = new.iter().map(|s| s.name.as_str()).collect();
-                debug!(?names, "device slot names read (0x1815 fn 3)");
-                if new != self.core.state.slot_labels {
-                    debug!(slots = new.len(), "device slot labels updated");
-                    self.core.state.slot_labels = new;
-                    if let Err(e) = self.core.state.save(&self.state_path) {
-                        warn!("saving state: {e:#}");
-                    }
-                }
-            }
-            Err(e) => debug!("slot labels not read: {e:#}"),
-        }
+    /// Start one maintenance task (review L3). `slot`: read our current slot; `full`: also name
+    /// our slot, write our OS once and read the labels; the linked keyboard is always checked
+    /// (`kb_force` probes even after a recent miss).
+    fn start_maintenance(&mut self, slot: bool, full: bool, kb_force: bool) {
+        let policy = &self.core.cfg.policy;
+        let keyboard = policy
+            .assert_keyboard_channel
+            .then(|| self.core.state.arrangement())
+            .flatten()
+            .filter(|a| a.keyboard_link() && a.keyboard_id != 0)
+            .map(|a| {
+                let kb = DeviceIdentity {
+                    devid: a.keyboard_id,
+                    serial: a.keyboard_serial,
+                };
+                (kb, kb_force)
+            });
+        let job = Job {
+            host_info: slot,
+            name: (full && policy.write_slot_name)
+                .then(short_hostname)
+                .flatten()
+                .map(|n| (n, policy.shorter_slot_name.into())),
+            os: (full && !self.os_slot_done && policy.write_slot_os).then(|| {
+                let release =
+                    std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+                HostOs::linux_from_release(&release)
+            }),
+            keyboard,
+            labels: full,
+        };
+        self.maint_running = true;
+        tokio::spawn(maint::run(self.dm.clone(), job, self.maint_tx.clone()));
     }
 
-    /// Read our slot on the linked keyboard (if it is on this host) and report it (local policy,
-    /// `policy.assert_keyboard_channel`).
-    async fn check_keyboard_slot(&mut self) {
-        if !self.core.cfg.policy.assert_keyboard_channel {
-            return;
-        }
-        let Some(a) = self.core.state.arrangement() else {
-            return;
-        };
-        if !a.keyboard_link() || a.keyboard_id == 0 {
-            return;
-        }
-        let kb = DeviceIdentity {
-            devid: a.keyboard_id,
-            serial: a.keyboard_serial,
-        };
-        match self.dm.keyboard_slot(kb).await {
-            Ok(Some(slot)) => {
+    /// Apply one maintenance result to the core.
+    async fn on_maint(&mut self, m: Maint) {
+        match m {
+            Maint::OwnSlot(slot) => {
+                let acts = self.core.set_own_slot_from_device(slot);
+                self.exec(acts).await;
+            }
+            Maint::KeyboardSlot(kb, slot) => {
                 let acts = self.core.set_own_keyboard_slot(kb, slot);
                 self.exec(acts).await;
             }
-            Ok(None) => trace!("linked keyboard not on this host; keyboard slot unknown"),
-            Err(e) => debug!("keyboard slot read failed: {e:#}"),
-        }
-    }
-
-    /// Label our own device slot (0x1815, cosmetic, §7.6): host name (re-applied on every
-    /// check), then OS record (retried until it succeeds once).
-    async fn maybe_name_slot(&mut self) {
-        let policy = &self.core.cfg.policy;
-        // Every time, not once: reconnecting through a receiver resets the slot's name (live
-        // finding, docs/QUESTIONS.md §7.6.2). Idempotent: reads first, writes only if it differs.
-        if policy.write_slot_name {
-            if let Some(name) = short_hostname() {
-                let shorter = policy.shorter_slot_name.into();
-                match self.dm.set_slot_name(name, shorter).await {
-                    Ok(outcome) => log_name_write(&outcome),
-                    Err(e) => debug!("slot naming skipped: {e:#}"),
+            Maint::Labels(new) => {
+                if new != self.core.state.slot_labels {
+                    debug!(slots = new.len(), "device slot labels updated");
+                    self.core.state.slot_labels = new;
+                    self.dirty = true;
                 }
             }
-        }
-        if !self.os_slot_done && self.core.cfg.policy.write_slot_os {
-            let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-            let os = HostOs::linux_from_release(&release);
-            match self.dm.set_slot_os(os).await {
-                Ok(written) => {
-                    self.os_slot_done = true;
-                    if written {
-                        info!(
-                            major = os.major,
-                            minor = os.minor,
-                            patch = os.patch,
-                            "wrote this host's OS (Linux) to its device slot (0x1815 fn 8)"
-                        );
-                    }
-                }
-                Err(e) => debug!("slot OS write skipped: {e:#}"),
-            }
+            Maint::OsWritten => self.os_slot_done = true,
+            Maint::Done => self.maint_running = false,
         }
     }
 }
