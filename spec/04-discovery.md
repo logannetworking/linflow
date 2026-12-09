@@ -155,7 +155,7 @@ Effects:
 |---|---|---|
 | InitiateDiscovery | Send a Beacon set (§4.4 step 2). | [INFERRED: static; matches capture] |
 | Beacon | If `Beacon.channel` ≠ own channel and the `flag`/`host_id` check (§4.3) passes, send a Ping. The Beacon only shows that the peer is alive. It does not add the peer to the peer list. | [INFERRED: static] |
-| Ping | If its `(channel, host_id)` differs from the host stored for that channel, or `flag` = 1, record the sender as a discovered peer. On a native host this puts it in the add-a-computer list. A Ping whose channel equals the receiver's own is not processed. | [CONFIRMED: live interop for flag = 1 surfacing an unknown host] [INFERRED for the rest] |
+| Ping | Processed only if `flag` = 1 or `host_id` equals the host already stored for `Ping.channel`; otherwise ignored. If processed and `host_id` differs from the stored host, record the sender as a discovered peer (on a native host this puts it in the add-a-computer list). Then apply the dial rule (ch. 8 §8.5). A Ping whose channel equals the receiver's own is not processed. | [CONFIRMED: live interop for flag = 1 surfacing an unknown host] [INFERRED: static for the rest] |
 
 No account, cloud or login check exists anywhere on this path. [CONFIRMED: live interop. An
 unregistered client was surfaced and added on a native host with the device key as the only

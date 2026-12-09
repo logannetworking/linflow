@@ -160,7 +160,25 @@ list is [OPEN] (ch. 4 §4.3).
   never connected.
 - In a native first-time setup, the **discovered** computer dialed the computer where setup was
   started. In a native reconnect capture, the slot-0 host dialed the slot-1 host. [CONFIRMED:
-  native captures] [OPEN: the native rule for choosing the dialer on reconnect]
+  native captures]
+- **Native dial rule: the lower channel dials.** A native host decides only when it *receives*
+  a Ping that passes the §4.5 check (`flag` = 1 or a known `host_id`). If its own channel is
+  strictly lower than `Ping.channel`, it dials the Ping's source IP on `Ping.port`
+  unless a session or dial to that host id already exists. Otherwise it does not dial
+  and expects the Ping's sender to dial it. Who started discovery does not matter.
+  [INFERRED: static. Consistent with both native captures above and with the negative result
+  above.] Equal channels do not occur (§4.5 own-echo rule).
+- Consequences for a client:
+  - On slot 0 it is always the dialer; native peers never dial it.
+  - On a higher slot, a lower-slot native peer will dial it, so it needs the responder role
+    (§3.1, TCP 59869 listener).
+  - A peer runs this check only when it receives a Ping from the client, and a Ping is sent in
+    reply to a Beacon. So a client that needs to be dialed must run discovery itself
+    (InitiateDiscovery → peer's Beacon → client's Ping). [INFERRED: static]
+  - To match native behaviour, a client should apply the same rule to Pings it receives:
+    dial only if `own channel < Ping.channel`. [INFERRED: recommendation]
+- The rule was seen in one platform's software. That other platforms (e.g. macOS) behave the
+  same is assumed. [OPEN]
 - Keep at most one session per peer. [INFERRED: one live session per peer was always observed]
 - The responder role (§3.1) for a Linux client was never exercised against a native peer.
   [OPEN] A client may defer it: listening on TCP 59869 is optional, and a client that only
@@ -297,7 +315,8 @@ removed (counter 8):
 - [OPEN] Whether a flag-1 Ping can arrive when no add is in progress and wrongly re-add a
   removed client; the live test needed is in §8.4.
 - [OPEN] Whether the owner needs a vendor account to start an add (§8.4).
-- [OPEN] Native rule for which peer dials on reconnect; a Linux responder role (§8.5).
+- [OPEN] Live confirmation of the lower-channel dial rule (a client on a slot above a native
+  peer being dialed), the same rule on other platforms, and a Linux responder role (§8.5).
 - [OPEN] Removal form in three-host arrangements; detecting removal while offline (§8.8).
 - [OPEN] Effect of the peer `enabled` byte (§8.8).
 - [OPEN] Cause of the UNSET-then-filled `keyboard_channel` at session start (§8.6).
