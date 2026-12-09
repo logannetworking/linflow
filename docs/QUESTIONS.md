@@ -18,6 +18,27 @@ Answers must come back as spec updates (with evidence labels), not as code or in
    multi-monitor desktop with unequal monitor sizes: whole virtual desktop or the monitor
    owning the edge?
 
+14. **§7.7 / §5.6.1 (keyboard picker, asked 2026-12-09)** The vendor app's keyboard-link
+    setting has a dropdown for which keyboard follows the mouse. linflow wants the same picker.
+    Blocked until these are in the spec:
+    - What decides which keyboards appear in that list? Only those currently connected to that
+      computer, or every keyboard it has ever seen, or keyboards known through other computers?
+    - Is the list filtered to "Flow-capable" keyboards? If so, by which test: a HID++ feature
+      (0x1814 only, 0x0021, something else), the model, or the transport (receiver vs
+      Bluetooth)?
+    - What happens when the chosen keyboard is paired with another computer in the group but
+      not with this one (or this one has never seen it)? Is it listed, greyed out, or hidden?
+      And when a peer pushes a `keyboard_id` the receiving computer has never seen?
+    - Does each computer fill in its own `keyboard_channel` for a newly chosen keyboard, and
+      when (on receipt, on first contact with the keyboard, on next session)? Who clears the
+      others' stale values when the keyboard changes?
+    - Are `keyboard_id`/`keyboard_serial` derived the same way as the mouse's identity (§7.3:
+      0x0003 model id + unit id)? Which model-id word for a multi-transport keyboard (see Q1)?
+    - Where does the vendor app get the display name of a keyboard that is not connected to it
+      (cached from an earlier connection, a model table, or received from a peer)?
+    - Is anything about the picked keyboard sent besides the Settings fields (e.g. a separate
+      packet, or a GlobalData entry)?
+
 ## Non-blocking (defaults chosen, would like confirmation)
 
 5. **§5.2** Native heartbeat body form, its fields, and the peer's idle-close limit.
