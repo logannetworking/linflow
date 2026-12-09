@@ -278,6 +278,42 @@ fn sec_7_5_2_switch_is_single_write() {
     );
 }
 
+/// A device whose table (stale or wrong) gives 0x1814 the same index as 0x0021.
+fn sim_colliding(req: &[u8]) -> Vec<Vec<u8>> {
+    if req[2] == 0 && req[3] >> 4 == 0 && u16::from_be_bytes([req[4], req[5]]) == 0x1814 {
+        let mut reply = vec![0u8; 20];
+        reply[..4].copy_from_slice(&[0x11, req[1], req[2], req[3]]);
+        reply[4] = 6; // 0x0021's index in `sim`
+        return vec![reply];
+    }
+    sim(req)
+}
+
+/// Review 2026-12-08 L2: an allowed call never goes out on the index cached for 0x0021.
+#[test]
+fn sec_7_0_no_call_lands_on_the_0x0021_index() {
+    let mut d = Device::new(
+        MockTransport {
+            responder: Some(sim_colliding),
+            ..Default::default()
+        },
+        1,
+    );
+    d.crypto_identifier().unwrap();
+    d.prepare_switch().unwrap();
+    let before = d.mock_written().len();
+    assert!(matches!(
+        d.set_current_host(1),
+        Err(HidppError::Forbidden(_))
+    ));
+    assert_eq!(d.mock_written().len(), before, "nothing written");
+    for w in d.mock_written() {
+        if w[2] == 6 {
+            assert!(w[3] >> 4 < 2, "only 0x0021 fn 0/1 on its index");
+        }
+    }
+}
+
 #[test]
 fn sec_7_5_2_switch_without_prepare_fails_fast() {
     let mut d = sim_device();

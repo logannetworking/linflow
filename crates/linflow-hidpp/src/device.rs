@@ -154,11 +154,25 @@ impl<T: Transport> Device<T> {
         // Allow-list first, before even an index lookup touches the device.
         call::check_allowed(feature, function)?;
         let idx = self.feature_index(feature)?;
-        self.raw_call(c, idx)
+        let r = self.raw_call(c, idx);
+        if matches!(r, Err(HidppError::Device(_))) {
+            // The cached index may be stale: look it up again next time (review L2).
+            self.features.remove(&feature);
+        }
+        r
     }
 
     fn raw_call(&mut self, c: &Call, feature_index: u8) -> Result<Vec<u8>, HidppError> {
-        let (_, function, _) = c.parts();
+        let (feature, function, _) = c.parts();
+        // §7.0 hardening (review 2026-12-08 L2): the allow-list checks feature *ids*, but the
+        // wire carries the cached *index*. Never let another feature's call land on the index
+        // cached for 0x0021, whatever the cache says.
+        if feature != call::FEATURE_CRYPTO_IDENTIFIER
+            && feature_index != 0
+            && self.features.get(&call::FEATURE_CRYPTO_IDENTIFIER) == Some(&feature_index)
+        {
+            return Err(call::Forbidden { feature, function }.into());
+        }
         let req = call::build_request(c, self.device_index, feature_index)?;
         // Replies carry no request id: drop anything still queued so a late reply to an
         // earlier (timed-out) call is never taken for this one (local policy, §7.1).
