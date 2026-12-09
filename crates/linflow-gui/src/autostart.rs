@@ -36,7 +36,10 @@ pub fn set(on: bool) -> anyhow::Result<()> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    std::fs::write(&p, body).with_context(|| format!("writing {}", p.display()))
+    // Atomic: a half-written entry is never picked up at login (review L9).
+    let tmp = p.with_extension("desktop.tmp");
+    std::fs::write(&tmp, body).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))
 }
 
 /// Whether this binary is an installed copy (not a build tree), so turning autostart on by
@@ -56,11 +59,9 @@ fn entry(exe: &Path) -> anyhow::Result<String> {
     {
         bail!("the program path has characters an autostart entry can't hold: {s}");
     }
-    let exec = if s.contains(' ') {
-        format!("\"{s}\"")
-    } else {
-        s.to_owned()
-    };
+    // Always quoted: inside quotes, the Desktop Entry spec's other reserved characters
+    // (space, ', ;, &, |, <, >, (, ), *, ?, #, ~, tab) need no escaping (review L9).
+    let exec = format!("\"{s}\"");
     Ok(format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -81,7 +82,7 @@ mod tests {
     #[test]
     fn entry_runs_tray_only() {
         let e = entry(Path::new("/usr/bin/linflow-gui")).unwrap();
-        assert!(e.contains("\nExec=/usr/bin/linflow-gui --tray\n"));
+        assert!(e.contains("\nExec=\"/usr/bin/linflow-gui\" --tray\n"));
         assert!(e.starts_with("[Desktop Entry]\n"));
     }
 
@@ -89,6 +90,12 @@ mod tests {
     fn entry_quotes_spaces() {
         let e = entry(Path::new("/opt/my apps/linflow-gui")).unwrap();
         assert!(e.contains("\nExec=\"/opt/my apps/linflow-gui\" --tray\n"));
+    }
+
+    #[test]
+    fn review_l9_reserved_characters_are_quoted() {
+        let e = entry(Path::new("/opt/a;b&c/linflow-gui")).unwrap();
+        assert!(e.contains("\nExec=\"/opt/a;b&c/linflow-gui\" --tray\n"));
     }
 
     #[test]

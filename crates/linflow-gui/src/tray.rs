@@ -123,7 +123,8 @@ impl ksni::Tray for Tray {
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
             title: "linflow".to_owned(),
-            description: self.view.summary.clone(),
+            // Plasma renders this as rich text; host ids come from the network (review L9).
+            description: escape_markup(&self.view.summary),
             ..Default::default()
         }
     }
@@ -179,5 +180,25 @@ impl ksni::Tray for Tray {
             }
             .into(),
         ]
+    }
+}
+
+/// Escape text for a rich-text field (StatusNotifierItem tooltip).
+fn escape_markup(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod markup_tests {
+    use super::escape_markup;
+
+    #[test]
+    fn review_l9_tooltip_markup_is_escaped() {
+        assert_eq!(
+            escape_markup("<a href=x>host</a> & co"),
+            "&lt;a href=x&gt;host&lt;/a&gt; &amp; co"
+        );
     }
 }

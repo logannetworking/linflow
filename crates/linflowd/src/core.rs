@@ -492,6 +492,7 @@ impl Core {
         self.state.peers.remove(host);
         self.backoff.retain(|(h, _), _| h != host);
         self.hint_ip.remove(host);
+        self.awaiting_dial.remove(host); // review L10
         let mut out = vec![Action::Persist];
         if self.sessions.contains_key(host) {
             out.push(Action::Close {
