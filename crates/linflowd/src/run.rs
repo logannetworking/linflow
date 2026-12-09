@@ -3,12 +3,12 @@
 //! the pure `Core` (lifecycle) and `Flow` (handoff) state machines.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
-use linflow_hidpp::{HostOs, NameWrite};
+use linflow_hidpp::{Connection, ConnectionWatcher, HostOs, NameWrite};
 use linflow_ipc::Status;
 use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::{DeviceIdentity, DeviceKey};
@@ -210,6 +210,9 @@ struct Daemon {
     other_device: BTreeMap<String, Instant>,
     /// After we push a non-owner edit (§5.6.4 [OPEN]): log every packet peers send until then.
     capture_until: Option<Instant>,
+    /// Receiver link notifications for the bound device (§7.8), and the node being watched.
+    link_tx: mpsc::UnboundedSender<Connection>,
+    watched_node: Option<PathBuf>,
 }
 
 pub async fn run(cfg: Config) -> anyhow::Result<()> {
@@ -296,6 +299,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     };
 
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
+    let (link_tx, mut link_rx) = mpsc::unbounded_channel::<Connection>();
     let mut d = Daemon {
         flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
         core,
@@ -318,6 +322,8 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
         capture_until: None,
+        link_tx,
+        watched_node: None,
     };
     d.publish();
     if let Some(f) = ready {
@@ -332,6 +338,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
             Some((host, ev)) = sess_rx.recv() => d.on_session_event(&host, ev).await,
             Some(ev) = desk_rx.recv() => d.on_desktop(ev).await,
             Some(cmd) = cmd_rx.recv() => d.on_command(cmd).await,
+            Some(c) = link_rx.recv() => d.on_link(c),
             Some(f) = dev_rx.recv() => {
                 if let Err(e) = d.on_device_ready(f).await {
                     warn!("device bind failed: {e:#}");
@@ -656,6 +663,11 @@ impl Daemon {
                 if self.nb_hosts.is_none() {
                     self.bind_now.notify_one(); // mouse is here but not bound yet
                 }
+                // Arrival by any route (Flow, Easy-Switch button, power-on): the reconnect may
+                // have reset our slot's name (docs/QUESTIONS.md §7.6.2), so re-check now.
+                if !self.flow.holding() {
+                    self.slot_check_due = true;
+                }
                 self.flow.on_local_device_activity();
                 if self.slot_check_due || self.last_slot_check.elapsed() > Duration::from_secs(30) {
                     self.slot_check_due = false;
@@ -749,7 +761,60 @@ impl Daemon {
 
     /// The shared device is on this host: bind it for switching, refresh slot/nb_hosts, and
     /// (re)cache its key.
+    /// Watch the receiver for this device's link going up or down (§7.8), once per node.
+    /// Runs on its own thread: reads block, and it never writes to the device.
+    fn watch_link(&mut self, node: &Path, device_index: u8) {
+        if self.watched_node.as_deref() == Some(node) {
+            return;
+        }
+        let watcher = match ConnectionWatcher::open(node) {
+            Ok(w) => w,
+            Err(e) => {
+                debug!(node = %node.display(), "no link watch: {e}");
+                return;
+            }
+        };
+        self.watched_node = Some(node.to_owned());
+        let tx = self.link_tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("linflow-link".into())
+            .spawn(move || {
+                let mut w = watcher;
+                loop {
+                    match w.next(Duration::from_secs(3600)) {
+                        Ok(Some(c)) if c.device_index == device_index => {
+                            if tx.send(c).is_err() {
+                                return; // daemon gone
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            debug!("link watch ended: {e}");
+                            return;
+                        }
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            debug!("no link watch thread: {e}");
+            self.watched_node = None;
+        }
+    }
+
+    /// The receiver reported the device's link up (it switched to us) or down (§7.8).
+    fn on_link(&mut self, c: Connection) {
+        if c.linked {
+            debug!("device arrived (receiver link up)");
+            // Arrival by any route: the reconnect may have reset our slot's name
+            // (docs/QUESTIONS.md §7.6.2), so re-check on the next activity.
+            self.slot_check_due = true;
+        } else {
+            self.flow.on_device_left();
+        }
+    }
+
     async fn on_device_ready(&mut self, f: Found) -> anyhow::Result<()> {
+        self.watch_link(&f.node, f.device_index);
         let fresh = std::iter::once(&f.key)
             .chain(f.alt_keys.iter())
             .find(|k| k.identity == self.key.identity)

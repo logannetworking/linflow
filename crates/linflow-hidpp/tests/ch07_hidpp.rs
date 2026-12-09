@@ -544,3 +544,30 @@ fn sec_7_6_2_reply_echo_checked() {
     assert!(matches!(d.host_name(0), Err(HidppError::WrongEcho)));
     assert!(matches!(d.host_slots(), Err(HidppError::WrongEcho)));
 }
+
+/// §7.8 device arrival [INFERRED: public HID++ docs]: `10 idx 41 proto flags`, bit 6 of flags
+/// set = link not established. Synthetic reports.
+#[test]
+fn sec_7_8_connection_notification() {
+    use linflow_hidpp::watch::{Connection, parse_connection};
+    let up = [0x10, 0x02, 0x41, 0x10, 0x00, 0x34, 0xb0];
+    let down = [0x10, 0x02, 0x41, 0x10, 0x40, 0x34, 0xb0];
+    assert_eq!(
+        parse_connection(&up),
+        Some(Connection {
+            device_index: 2,
+            linked: true
+        })
+    );
+    assert_eq!(parse_connection(&down).map(|c| c.linked), Some(false));
+    // Not a connection notification: other sub id, long report, short buffer.
+    assert_eq!(
+        parse_connection(&[0x10, 0x02, 0x40, 0x10, 0x00, 0, 0]),
+        None
+    );
+    assert_eq!(
+        parse_connection(&[0x11, 0x02, 0x41, 0x10, 0x00, 0, 0]),
+        None
+    );
+    assert_eq!(parse_connection(&up[..5]), None);
+}

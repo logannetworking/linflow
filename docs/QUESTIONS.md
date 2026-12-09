@@ -107,3 +107,8 @@ sessions. Raw logs are local only; nothing below contains secrets.
   function. Seen as: fn 0 reporting 0 hosts, fn 8 error 0x07, one slot's name read under another.
   Fixed by local policy: drain queued reports before each request, and check that 0x1815 fn 1/3
   replies echo the slot and offset requested (§7.6.2).
+- **§7.8 device arrival, live 2026-12-08 (Bolt).** The receiver's device-connection notification
+  (`10 idx 41 …`, bit 6 of byte 4 set = link down) arrived on every Easy-Switch button press. We
+  saw link down on leaving and link up about 0.7 s after returning. The daemon now watches for it
+  passively on the receiver node. On link up it re-checks the slot labels, which restores our
+  name after the device resets it. On link down it stops assuming we hold the device.
