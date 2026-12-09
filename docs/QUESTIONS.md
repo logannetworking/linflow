@@ -92,7 +92,15 @@ sessions. Raw logs are local only; nothing below contains secrets.
   fn 4 long report already NUL-fills the rest of its 14-byte chunk.) The macOS peer's Flow screen
   shows our host id either way, so the slot name is only cosmetic. Still open: the Mac's Options+
   Easy-Switch list kept showing "Logitech Bolt receiver" for that slot afterwards. Options+ may
-  label receiver-connected slots itself, or cache the name; we cannot see which. Default is now
+  label receiver-connected slots itself, or cache the name; we cannot see which. Update, same day:
+  the device resets it itself. Clean test: name written and read back, linflowd stopped, the Mac's
+  dongle unplugged. The user cycled Easy-Switch 1→2→3→1. A passive hidraw watcher
+  (`.dev_scripts/hidpp_watch.py`) saw only receiver connection notifications (0x41) and two
+  unsolicited device notifications (feature indices 0x04, 0x08). There was no 0x1815 reply, so no
+  host wrote anything. Afterwards the slot read "Logitech Bolt receiver" again. Finding: on every
+  reconnect, the device (or receiver) names a receiver-connected slot after the receiver. Local
+  policy (maintainer decision): re-apply our name after each flow in. The macOS peer's Easy-Switch
+  list then shows it while the mouse is there. Default is now
   `policy.shorter_slot_name = "write"` (maintainer decision).
 - **HID++ replies have no request id (§7.1), live 2026-12-08.** After a timeout, the late reply stayed
   queued on the hidraw fd and was taken as the answer to the next call with the same feature and

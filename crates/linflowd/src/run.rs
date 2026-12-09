@@ -196,7 +196,8 @@ struct Daemon {
     last_kb_check: Instant,
     /// Wakes the background device search (cached-key start) before its next 5 s rescan.
     bind_now: Arc<Notify>,
-    named_slot: bool,
+    /// Run the slot checks (name, keyboard, labels) on the next device activity.
+    slot_check_due: bool,
     os_slot_done: bool,
     rng: OsEntropy,
     kc_path: PathBuf,
@@ -308,7 +309,7 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
         last_slot_check: Instant::now(),
         last_kb_check: Instant::now(),
         bind_now,
-        named_slot: false,
+        slot_check_due: false,
         os_slot_done: false,
         rng: OsEntropy,
         kc_path,
@@ -644,6 +645,9 @@ impl Daemon {
             .flow
             .on_initiate_flow(host, f, self.core.own_slot, Instant::now());
         self.exec_flow(acts).await;
+        // The device just reconnected here, which can reset our slot's name (live finding,
+        // docs/QUESTIONS.md §7.6.2): re-check as soon as it is active.
+        self.slot_check_due = true;
     }
 
     async fn on_desktop(&mut self, ev: DesktopEvent) {
@@ -653,7 +657,8 @@ impl Daemon {
                     self.bind_now.notify_one(); // mouse is here but not bound yet
                 }
                 self.flow.on_local_device_activity();
-                if self.last_slot_check.elapsed() > Duration::from_secs(30) {
+                if self.slot_check_due || self.last_slot_check.elapsed() > Duration::from_secs(30) {
+                    self.slot_check_due = false;
                     self.last_slot_check = Instant::now();
                     if let Ok(info) = self.dm.host_info().await {
                         let acts = self.core.set_own_slot_from_device(info.current_host);
@@ -806,6 +811,8 @@ impl Daemon {
                         }
                     })
                     .collect();
+                let names: Vec<&str> = new.iter().map(|s| s.name.as_str()).collect();
+                debug!(?names, "device slot names read (0x1815 fn 3)");
                 if new != self.core.state.slot_labels {
                     debug!(slots = new.len(), "device slot labels updated");
                     self.core.state.slot_labels = new;
@@ -844,18 +851,17 @@ impl Daemon {
         }
     }
 
-    /// Label our own device slot (0x1815, cosmetic, §7.6): host name, then OS record. Each is
-    /// retried on later device activity until it succeeds once.
+    /// Label our own device slot (0x1815, cosmetic, §7.6): host name (re-applied on every
+    /// check), then OS record (retried until it succeeds once).
     async fn maybe_name_slot(&mut self) {
         let policy = &self.core.cfg.policy;
-        if !self.named_slot && policy.write_slot_name {
+        // Every time, not once: reconnecting through a receiver resets the slot's name (live
+        // finding, docs/QUESTIONS.md §7.6.2). Idempotent: reads first, writes only if it differs.
+        if policy.write_slot_name {
             if let Some(name) = short_hostname() {
                 let shorter = policy.shorter_slot_name.into();
                 match self.dm.set_slot_name(name, shorter).await {
-                    Ok(outcome) => {
-                        self.named_slot = true;
-                        log_name_write(&outcome);
-                    }
+                    Ok(outcome) => log_name_write(&outcome),
                     Err(e) => debug!("slot naming skipped: {e:#}"),
                 }
             }

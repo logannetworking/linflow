@@ -43,6 +43,9 @@ enum Cmd {
         /// Also list every HID++ node/slot tried.
         #[arg(long, short)]
         verbose: bool,
+        /// Also read every Easy-Switch slot's name and OS (0x1815 reads only, §7.6).
+        #[arg(long)]
+        slots: bool,
     },
     /// Passively decrypt discovery traffic on UDP 59870/59871. Sends nothing.
     Listen {
@@ -79,7 +82,7 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let cfg = config::Config::load(cli.config.as_deref())?;
     match cli.cmd {
-        Cmd::Probe { verbose } => probe(&cfg, verbose).await,
+        Cmd::Probe { verbose, slots } => probe(&cfg, verbose, slots).await,
         Cmd::Listen { secs } => listen(&cfg, secs).await,
         Cmd::Dial { ip, secs } => dial(&cfg, ip, secs).await,
         Cmd::Status => status(),
@@ -121,7 +124,7 @@ async fn desktop_test(
     Ok(())
 }
 
-async fn probe(cfg: &config::Config, verbose: bool) -> anyhow::Result<()> {
+async fn probe(cfg: &config::Config, verbose: bool, slots: bool) -> anyhow::Result<()> {
     if verbose {
         for (node, idx, res) in linflow_hidpp::enumerate::scan_report() {
             let r = match res {
@@ -166,6 +169,21 @@ async fn probe(cfg: &config::Config, verbose: bool) -> anyhow::Result<()> {
                 hex::encode(k.key_id.0),
                 k.identity.devid
             );
+        }
+        if slots {
+            dm.select(f.identity).await?;
+            for s in dm.slot_labels().await? {
+                let os = s.os.map_or_else(
+                    || "-".to_owned(),
+                    |o| format!("type {} {}.{}.{}", o.os_type, o.major, o.minor, o.patch),
+                );
+                println!(
+                    "  slot {}    {:<24} paired={} os={os}",
+                    u16::from(s.host_index) + 1,
+                    format!("{:?}", s.name),
+                    s.paired
+                );
+            }
         }
     }
     Ok(())
