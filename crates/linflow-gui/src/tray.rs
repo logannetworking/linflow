@@ -17,7 +17,34 @@ pub struct Tray {
     pub autostart: bool,
 }
 
+/// Our app icon (dist/icons) once the package has installed it into the icon theme.
+fn app_icon_installed() -> bool {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned())
+        .split(':')
+        .filter(|d| d.starts_with('/'))
+        .map(std::path::PathBuf::from)
+        .collect();
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(std::path::PathBuf::from(home).join(".local/share"));
+    }
+    dirs.iter().any(|d| {
+        d.join("icons/hicolor/scalable/apps")
+            .join(format!("{BUS_NAME}.svg"))
+            .is_file()
+    })
+}
+
 impl Tray {
+    /// The tray's base icon; state is shown by the overlay emblem.
+    fn base_icon(&self) -> String {
+        if app_icon_installed() {
+            BUS_NAME.to_owned()
+        } else {
+            self.view.tray_icon().to_owned()
+        }
+    }
+
     fn open_window(&self) {
         let _ = self.window.upgrade_in_event_loop(|w| crate::show(&w));
     }
@@ -81,12 +108,12 @@ impl ksni::Tray for Tray {
     }
 
     fn icon_name(&self) -> String {
-        self.view.tray_icon().to_owned()
+        self.base_icon()
     }
 
     // Plasma shows the attention icon instead of the normal one while NeedsAttention.
     fn attention_icon_name(&self) -> String {
-        self.view.tray_icon().to_owned()
+        self.base_icon()
     }
 
     fn overlay_icon_name(&self) -> String {

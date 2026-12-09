@@ -376,6 +376,7 @@ impl View {
     }
 
     /// Freedesktop icon name for the tray (Breeze ships all of these).
+    /// Stock tray icon, for when our own icon is not installed (build-tree runs).
     pub fn tray_icon(&self) -> &'static str {
         "input-mouse"
     }
