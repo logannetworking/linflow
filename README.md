@@ -63,6 +63,22 @@ Two safety rules are enforced in code:
   cached in `~/.local/state/linflow/device.key` (mode 0600) so the service can start while the
   mouse is on another computer.
 
+### Device access
+
+The udev rule (`dist/70-linflow.rules`) gives the user logged in at the seat access to what the
+service needs, without a group. That access applies to every program you run, not only
+linflow:
+
+- **Logitech keyboards' input events** are readable (linflow reads the Ctrl key). Any program
+  of yours could read what you type on them, including passwords.
+- **`/dev/uinput`** is writable (linflow places the cursor through a virtual pointer). Any
+  program of yours could inject keyboard and mouse input.
+- **Logitech HID++ devices** are readable and writable, as with Solaar. Other programs are not
+  bound by linflow's 0x0021 block.
+
+Moving Ctrl state and cursor placement to the compositor would remove the first two; that is
+not done yet. If this is not acceptable on your machine, don't install the udev rule.
+
 ## Layout
 
 ```

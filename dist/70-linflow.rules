@@ -6,8 +6,11 @@
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"
 
-# Edge detection and Ctrl state: input events of Logitech devices only.
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="046d", TAG+="uaccess"
+# Edge detection (mouse) and Ctrl state (keyboard): Logitech mice and keyboards only, not
+# their other input nodes (review 2026-12-08 M5). ID_INPUT_* come from 60-input-id.rules.
+# Note: this still lets any process of the seat user read these keyboards (see README).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="046d", ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="046d", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
 
 # Cursor placement through a virtual pointer.
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

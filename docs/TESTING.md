@@ -78,6 +78,7 @@ See `dist/linflowd.service` (user unit). `cargo install --path crates/linflowd` 
   hidraw access, then a first run with no state and no cached key. Expected: the daemon starts at
   login and waits for the mouse; after one visit of the mouse and "add a computer" on the peer, it
   works with no other manual steps.
+- **Narrowed udev rule** (review M5, mice and keyboards only): after reinstalling, `ls -l /dev/input/event*` ACLs (`getfacl`) should cover only the Logitech mouse and keyboard nodes; edge crossing and the Ctrl gate must still work.
 - Two identical mice on one host (edge detection may watch the wrong one).
 
 ## Tested live (2026-12-08, macOS peer, Bolt receiver, KDE Plasma 6 Wayland)
