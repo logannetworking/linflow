@@ -101,6 +101,14 @@ payload byte (the byte after `function_sw`).
   on demand, off the latency-critical path). A flow-out is then a single write (§7.5.2).
 - The same physical device can show up as more than one handle (for example a stale one plus a
   live one). Pick the handle that actually answers 0x1814 fn 0.
+- **Replies carry no request id.** A reply that arrives after its request timed out stays
+  queued, and is read as the answer to the next request with the same feature index and
+  function. Drain queued input reports before each request, and where the reply echoes
+  parameters (for example the slot and offset of 0x1815 fn 1/3), check them.
+- **Sleeping devices.** A device that has gone to sleep answers HID++ 1.0 error 0x04, or
+  nothing, until the user moves or types on it. Waking replies took up to about 1.5 s. A
+  keyboard sleeps within seconds of its last key press, so a 0x1814 fn 1 sent to a sleeping
+  keyboard can be lost. [CONFIRMED: live, Bolt]
 
 ---
 
@@ -376,10 +384,16 @@ empty one [OPEN: meaning]. Byte 5 (`name_max_len`) read 0x18 (24) on every slot.
 - Be idempotent: read the name first and write only if it differs.
 
 [CONFIRMED: live; a written name read back correctly. The layout agrees with the public Solaar
-library.] [OPEN: whether a name shorter than the stored one must be padded or terminated; Solaar
-writes only the new bytes] [INFERRED: recommendation] Until that is tested, write a new name only
-when it is at least as long as the stored one, or skip the write; naming is cosmetic and may be
-deferred entirely.
+library.]
+
+[CONFIRMED: live, Bolt mouse] A plain shorter write works: a 22-byte name replaced by a 13-byte
+one read back exactly, with `name_len` 13 and no padding or terminator, and survived flow out
+and in.
+
+[CONFIRMED: live, Bolt] On every reconnect the device or receiver renames a receiver-connected
+slot to "Logitech Bolt receiver", with no host writing (seen with a passive watcher during
+Easy-Switch cycling). [INFERRED: recommendation] A client that labels its slot should re-apply
+its name after each arrival (§7.8); naming is cosmetic and may be deferred entirely.
 
 The name SHOULD be the host's short hostname (the label before the first `.`). [INFERRED:
 matches what peers display]
@@ -535,8 +549,7 @@ report two or more paired non-USB slots, and are not on the exclusion list. It S
 "mouse only" when none qualify. [normative policy]
 
 [OPEN] Whether each computer fills in its own `keyboard_channel` when a new keyboard is chosen,
-and who clears stale values. Live behaviour differs by owner OS (see the 2026-12-08 macOS
-findings).
+and who clears stale values. Live behaviour differs by owner OS (ch. 6 §6.9).
 [OPEN] Whether the keyboard identity pair uses the same model-id word as the mouse for a
 keyboard with several transports (§7.3).
 [OPEN] Whether anything about the picked keyboard travels on the LAN besides the Settings
@@ -563,8 +576,9 @@ cached from an earlier run, because they do not change unless someone violates �
 labelling SHOULD be retried the next time the device arrives on this host. [INFERRED]
 
 **Device arrival.** When the device switches to this host, a receiver reports it as connected
-again (public HID++ docs: a device-connection notification on the receiver). [INFERRED: public
-docs] On arrival a client should, off the latency-critical path: look up feature indices again
+again (public HID++ docs: a device-connection notification on the receiver). [CONFIRMED: live,
+Bolt: the notification (`10 idx 41 …`, bit 6 of byte 4 set = link down) arrived on every
+Easy-Switch press, link down on leaving and link up about 0.7 s after returning.] On arrival a client should, off the latency-critical path: look up feature indices again
 if the handle changed (§7.2), re-read 0x1814 fn 0 (own channel, §7.5.1, and "we hold the
 device", ch. 6 §6.5.0), and retry pending 0x1815 labelling. If arrival notifications are not
 available, the first successful request after a failure serves the same purpose. [INFERRED:

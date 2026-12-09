@@ -60,6 +60,9 @@ only one tested. [CONFIRMED: live interop]
 **Cadence and liveness:**
 - A peer closes a promoted session that has had no *inbound* traffic for a short idle period.
   [CONFIRMED: live interop, below] The exact limit is [OPEN].
+- With client-form heartbeats every 1 s, a macOS owner kept sessions up for hours. It reset the
+  connection once in about 4 h (about 4 min into a session, while it held the mouse); the
+  client reconnected in under 4 s. The cause is [OPEN]. [CONFIRMED: live interop, macOS owner]
 - With no heartbeats of our own, the real peer kept closing and re-opening our session (dozens of
   cycles). This happened even though the peer itself was sending GlobalData. [CONFIRMED: live interop]
 - **A peer MUST send a heartbeat every 1 s, starting right after PromoteConnection, from a timer
@@ -307,9 +310,21 @@ and only if needed:
 [CONFIRMED: live interop] The peer accepted this, applied the flags, and saved our slot's channel
 to its stored arrangement.
 
+[CONFIRMED: live interop, macOS owner] Beyond the edits above, the owner also applied non-owner
+pushes (counter + 1 each) that changed only:
+- the `layout` (horizontal and vertical); its Flow screen and crossing edges followed;
+- the order of the named entries (whole slot records moved);
+- the group flags `ctrl_key` and `keyboard_link` (pushing a different linked keyboard identity
+  is untested);
+- this client's own `keyboard_channel`.
+
+Two pushes 2 s apart (counters 24 and 25) were both taken. The owner sent no acknowledgement and
+no SettingsPacket in reply, only flow traffic. After a reconnect it re-sent the pushed body with
+the same counter.
+
 [OPEN] What the peer does with a pushed counter that is not greater than its current value, or
-with conflicting pushes from two peers. Whether a non-owner may change other slots, the layout or
-the other flags (untested). Senders should change only what they must.
+with conflicting pushes from two peers. Corner layouts (§5.6.2) were never sent. Senders should
+change only what they must.
 
 ## 5.7 After PromoteConnection
 

@@ -136,6 +136,10 @@ the damage of a false trigger. A client that always sends flag 1 (as the test cl
 loses this discrimination; whether its flag-1 packets also make it reappear in the owner's add
 list is [OPEN] (ch. 4 §4.3).
 
+[INFERRED: weak live evidence, macOS owner] With a client that copies flags, the flag-1 Ping
+arrived only while "add a computer" was open, twice: at the first add, and 8 s after a removal.
+It did not arrive at any other time, including the unconfigured period after a removal.
+
 ### Account and cloud
 
 - The client needs **no vendor account** and no Internet access for any step above, or for
@@ -178,7 +182,10 @@ list is [OPEN] (ch. 4 §4.3).
   - To match native behaviour, a client should apply the same rule to Pings it receives:
     dial only if `own channel < Ping.channel`. [INFERRED: recommendation]
 - The rule was seen in one platform's software. That other platforms (e.g. macOS) behave the
-  same is assumed. [OPEN]
+  same is assumed. [OPEN] Against a macOS owner, discovery (InitiateDiscovery, Beacon with flag
+  1 and port 59870), the handshake, ClientDeviceConnect/ServerDeviceConnect, SettingsPacket,
+  InitiateFlow/SetCurrentHost and removal all behaved as this spec describes over about 4 h of
+  sessions; the dial rule itself was not isolated. [CONFIRMED: live interop, macOS owner]
 - Keep at most one session per peer. [INFERRED: one live session per peer was always observed]
 - The responder role (§3.1) for a Linux client was never exercised against a native peer.
   [OPEN] A client may defer it: listening on TCP 59869 is optional, and a client that only
@@ -234,6 +241,12 @@ owner's) had their `host_id` replaced by the literal String `"--remove-from-flow
 `keyboard_channel` set to UNSET (0xFFFFFFFF). `channel` and `enabled` were unchanged, and the
 empty third record stayed empty. [CONFIRMED: decrypted capture, several removals] [OPEN: the
 form when one peer leaves a three-host arrangement]
+
+[CONFIRMED: live interop, macOS owner] A macOS owner's removal packet had the same record
+changes, and also `keyboard_link` = 0, keyboard id and serial = 0xFFFFFFFF/0xFFFFFFFF, and
+`copy_paste` = `drag_drop` = 1. After a re-add, the owner did not turn keyboard link back on until
+the user re-enabled it in its UI. (The synthetic "removed" vector below keeps the header fields
+unchanged; receivers must not depend on either form.)
 
 Client rule:
 
