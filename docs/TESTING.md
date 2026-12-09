@@ -87,3 +87,12 @@ ways, keyboard follow both ways (keyboard slot reported by us), require Ctrl, re
 (only with "add a computer" open), keyboard link re-enabled after re-add. Arch package install
 (`makepkg`, `pacman -U`) and the sandboxed systemd user service (existing state, existing
 `input` group and ufw rule; a fresh user without those is still untested).
+
+## Tested live (2026-12-09, after the 2026-12-08 review fixes, r73)
+Hardened unit (L8) starts and reaches KWin; KWin callbacks pass the sender check (L5); crossings
+both ways, also after the 0x1814 index cache was cleared (fixed in bb4223f); keyboard follow
+both ways once our keyboard slot was re-learned (type on Linux after the Mac resets the
+arrangement's keyboard slots); "Keyboard follows the mouse" switch synced both ways with
+Options+; keyboard picker lists the linked keyboard by name (choosing a *different* keyboard is
+untested: needs a second keyboard paired with two or more computers). Narrowed udev rule:
+recreated nodes lost access as intended; a full replug/reboot check is still open.
