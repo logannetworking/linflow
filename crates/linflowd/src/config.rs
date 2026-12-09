@@ -232,7 +232,13 @@ impl Config {
     pub fn load(path: Option<&Path>) -> anyhow::Result<Self> {
         let path = Self::resolve_path(path);
         match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
+            Ok(s) => {
+                let cfg: Self =
+                    toml::from_str(&s).with_context(|| format!("parsing {}", path.display()))?;
+                cfg.validate()
+                    .with_context(|| format!("invalid value in {}", path.display()))?;
+                Ok(cfg)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
@@ -240,6 +246,38 @@ impl Config {
 }
 
 impl Config {
+    /// Reject values the daemon cannot run with (review 2026-12-08 L4: `heartbeat_ms = 0`
+    /// panicked the session task). Local policy bounds, generous on purpose.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let s = &self.session;
+        let checks: [(&str, u64, u64, u64); 6] = [
+            ("session.heartbeat_ms", s.heartbeat_ms, 50, 60_000),
+            (
+                "session.connect_timeout_ms",
+                s.connect_timeout_ms,
+                100,
+                120_000,
+            ),
+            ("session.hello_timeout_ms", s.hello_timeout_ms, 100, 120_000),
+            ("session.backoff_min_ms", s.backoff_min_ms, 0, 3_600_000),
+            ("session.backoff_max_ms", s.backoff_max_ms, 0, 3_600_000),
+            (
+                "discovery.period_ms",
+                self.discovery.period_ms,
+                100,
+                600_000,
+            ),
+        ];
+        for (key, v, lo, hi) in checks {
+            anyhow::ensure!((lo..=hi).contains(&v), "{key} = {v}: must be {lo}..={hi}");
+        }
+        anyhow::ensure!(
+            s.backoff_min_ms <= s.backoff_max_ms,
+            "session.backoff_min_ms must not exceed session.backoff_max_ms"
+        );
+        Ok(())
+    }
+
     /// TOML with only the values that differ from the defaults.
     pub fn to_toml_non_default(&self) -> anyhow::Result<String> {
         let full = toml::Table::try_from(self).context("encoding config")?;
@@ -287,6 +325,18 @@ fn diff(a: &toml::Table, b: &toml::Table) -> toml::Table {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// Review 2026-12-08 L4: values the daemon cannot run with are rejected on load.
+    #[test]
+    fn review_l4_config_validation() {
+        assert!(Config::default().validate().is_ok());
+        let mut c = Config::default();
+        c.session.heartbeat_ms = 0;
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.session.backoff_min_ms = c.session.backoff_max_ms + 1;
+        assert!(c.validate().is_err());
+    }
 
     #[test]
     fn defaults_write_no_values() {

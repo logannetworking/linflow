@@ -61,16 +61,38 @@ pub async fn run(
     cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: mpsc::UnboundedSender<(String, SessEvent)>,
 ) {
-    let host = p.host.clone();
+    // Sends `Down` when dropped, so a panic in the session still frees the peer (review L4).
+    let mut guard = DownGuard {
+        host: p.host.clone(),
+        events: events.clone(),
+        reason: None,
+    };
     let res = match accepted {
         None => run_inner(p, cmds, &events).await,
         Some(inc) => run_accepted(p, inc, cmds, &events).await,
     };
-    let reason = match res {
+    guard.reason = Some(match res {
         Ok(()) => CLOSED.to_owned(),
         Err(e) => format!("{e:#}"),
-    };
-    let _ = events.send((host, SessEvent::Down(reason)));
+    });
+}
+
+struct DownGuard {
+    host: String,
+    events: mpsc::UnboundedSender<(String, SessEvent)>,
+    reason: Option<String>,
+}
+
+impl Drop for DownGuard {
+    fn drop(&mut self) {
+        let reason = self
+            .reason
+            .take()
+            .unwrap_or_else(|| "session task panicked".to_owned());
+        let _ = self
+            .events
+            .send((std::mem::take(&mut self.host), SessEvent::Down(reason)));
+    }
 }
 
 async fn read_frame(sock: &mut TcpStream, dec: &mut StreamDecoder) -> anyhow::Result<Vec<u8>> {
@@ -582,6 +604,24 @@ mod tests {
         }
         assert!(heartbeats >= 3, "heartbeats: {heartbeats}");
         task.abort();
+    }
+
+    /// Review 2026-12-08 L4: a session task that panics still reports `Down`.
+    #[tokio::test]
+    async fn review_l4_panicking_session_still_reports_down() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            let _guard = DownGuard {
+                host: "hostA".into(),
+                events: tx,
+                reason: None,
+            };
+            panic!("simulated");
+        });
+        assert!(task.await.is_err());
+        let (host, ev) = rx.recv().await.unwrap();
+        assert_eq!(host, "hostA");
+        assert!(matches!(ev, SessEvent::Down(r) if r.contains("panicked")));
     }
 
     /// Review 2026-12-08 H1: replaying a captured ClientHello, Promote and first session frame
