@@ -1,17 +1,37 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Local policy: open the linflow ports to any source when a firewall is active, and close
+# them again on removal. Discovery is broadcast, so peers are on the LAN anyway.
+_fw_open() {
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ufw allow linflow >/dev/null && echo "==> linflow: ufw rule added (allow linflow)"
+  fi
+  if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --permanent --add-service=linflow >/dev/null \
+      && firewall-cmd --reload >/dev/null \
+      && echo "==> linflow: firewalld service enabled in the default zone"
+  fi
+}
+
+_fw_close() {
+  if command -v ufw >/dev/null; then
+    ufw delete allow linflow >/dev/null 2>&1 || true
+  fi
+  if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --permanent --remove-service=linflow >/dev/null 2>&1 \
+      && firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
+}
+
 post_install() {
+  _fw_open
   cat <<'EOF'
 
 ==> linflow: finish setup
 
   1. Open "linflow" from your app menu and click "Start linflow".
 
-  2. Firewall (only if ufw or firewalld is on). Use your LAN's range:
-       ufw:        sudo ufw allow from 192.168.1.0/24 to any app linflow
-       firewalld:  sudo firewall-cmd --permanent --add-service=linflow && sudo firewall-cmd --reload
-
-  3. Switch the mouse to this computer once (Easy-Switch), then add this computer
+  2. Switch the mouse to this computer once (Easy-Switch), then add this computer
      from Logi Options+ (Flow) on your other computer.
 
   If the receiver isn't found, replug it.
@@ -21,4 +41,8 @@ EOF
 
 post_upgrade() {
   echo "==> linflow: restart it to use the new version (tray menu -> Restart linflow service)"
+}
+
+pre_remove() {
+  _fw_close
 }
