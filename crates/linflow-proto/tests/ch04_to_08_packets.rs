@@ -434,3 +434,18 @@ fn sec_5_6_1_with_ctrl_required() {
     assert_eq!(back, a);
     assert_eq!(a.with_ctrl_required(a.ctrl_required()), None);
 }
+
+/// §8.8 [CONFIRMED]: the two-host removal form, byte-exact against the spec vector.
+#[test]
+fn sec_8_8_removal_form_matches_vector() {
+    let present =
+        Arrangement::decode_body_bytes(&tv::bytes(&["ch8_lifecycle", "present"])).unwrap();
+    assert_eq!(present.named_hosts(), vec!["hostL", "hostA"]);
+    let removed = present.removal_form().unwrap();
+    assert_eq!(
+        removed.encode_body_bytes(),
+        tv::bytes(&["ch8_lifecycle", "removed"])
+    );
+    // Not defined for anything but exactly two named hosts (§8.8 [OPEN]).
+    assert!(removed.removal_form().is_none());
+}

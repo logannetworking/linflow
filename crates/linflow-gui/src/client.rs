@@ -82,6 +82,15 @@ pub async fn set_keyboard_link(on: bool) -> Result<(), String> {
         .map_err(user_message)
 }
 
+/// Remove a computer from the group (§8.8; two-computer groups only).
+pub async fn remove_computer(host_id: &str) -> Result<(), String> {
+    proxy()
+        .await?
+        .remove_computer(host_id)
+        .await
+        .map_err(user_message)
+}
+
 /// Start the experimental add mode; returns how many seconds it lasts.
 pub async fn start_add() -> Result<u32, String> {
     proxy().await?.start_add().await.map_err(user_message)

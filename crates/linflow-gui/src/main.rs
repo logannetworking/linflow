@@ -139,6 +139,7 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_hint(v.hint.as_str().into());
     w.set_vertical(v.vertical);
     w.set_can_rearrange(v.can_rearrange);
+    w.set_remove_other(v.remove_other.clone().unwrap_or_default().into());
     w.set_ctrl_required(v.ctrl_required);
     w.set_keyboard_link(v.keyboard_link);
     w.set_kb_names(model(
@@ -467,6 +468,23 @@ fn main() -> anyhow::Result<()> {
                         countdown(w.as_weak());
                     }
                     Err(e) => w.set_action_error(format!("Could not start adding: {e}").into()),
+                });
+            });
+        }
+    });
+    window.on_remove_from_flow({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || {
+            let Some(other) = weak.upgrade().map(|w| w.get_remove_other().to_string()) else {
+                return;
+            };
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let res = client::remove_computer(&other).await;
+                let _ = weak.upgrade_in_event_loop(move |w| match res {
+                    Ok(()) => w.set_action_error("".into()),
+                    Err(e) => w.set_action_error(format!("Not removed: {e}").into()),
                 });
             });
         }

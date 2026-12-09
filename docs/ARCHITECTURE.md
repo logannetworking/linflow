@@ -149,7 +149,8 @@ Name `io.github.logannetworking.Linflow`, path `/io/github/logannetworking/Linfl
 
 **Methods:** `GetSettings`, `SetSettings` (validate all, write, apply live keys, return keys
 that need a restart), `SetArrangement`, `SetCtrlRequired`, `SetKeyboardLink`,
-`SetLinkedKeyboard`, `RefreshKeyboards`, `Restart`.
+`SetLinkedKeyboard`, `RefreshKeyboards`, `RemoveComputer` (two-computer groups: pushes the
+§8.8 removal form, then forgets the peer), `Restart`.
 
 Nothing secret crosses the bus: no identifier, key, devid or serial. Keyboards are referred to by
 an opaque reference (a prefix of their `key_id`).

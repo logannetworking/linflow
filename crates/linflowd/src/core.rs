@@ -727,6 +727,48 @@ impl Core {
         self.push_edit(next)
     }
 
+    /// Remove `host` from the group; `host` may be this computer ("leave") or the other one.
+    /// Only for a group of two (§8.8: the form for larger groups is [OPEN]), where both mean
+    /// the same thing: push the removal form to the other computer, as a native removing
+    /// peer does (§8.8 [CONFIRMED]), then close the session and forget it. The other computer
+    /// is re-added only through a new add round, like a host that removed us (local policy).
+    pub fn remove_computer(&mut self, host: &str) -> Result<Vec<Action>, String> {
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        let named = a.named_hosts();
+        if !named.contains(&host) {
+            return Err(format!("{host} is not in the arrangement"));
+        }
+        let next = a.removal_form().ok_or(
+            "removing a computer from a group of three or more isn't supported yet; \
+             remove it in Options+ on another computer",
+        )?;
+        let other = named
+            .iter()
+            .find(|h| **h != self.host_id)
+            .map(|h| (*h).to_owned())
+            .ok_or("this computer is not in the arrangement")?;
+        if !self.sessions.get(&other).is_some_and(|s| s.present) {
+            return Err(format!(
+                "{other} isn't connected; connect it first, or remove the computer in Options+ there"
+            ));
+        }
+        info!(peer = %other, removed = %host, counter = next.counter, "removing a computer: pushing the removal form (§8.8)");
+        self.state.set_arrangement(&next);
+        self.state.removed_by.insert(other.clone());
+        let mut out = vec![
+            Action::ArrangementChanged,
+            Action::PushSettings {
+                host: other.clone(),
+                arrangement: next,
+            },
+        ];
+        out.extend(self.forget_peer(&other));
+        Ok(out)
+    }
+
     /// Store `next` and push it to every connected peer.
     fn push_edit(&mut self, next: Arrangement) -> Result<Vec<Action>, String> {
         let mut hosts: Vec<String> = self
@@ -1125,6 +1167,49 @@ mod tests {
         c.on_session_up("hostA", "hostA");
         c.on_device_connected("hostA");
         (c, now)
+    }
+
+    /// §8.8: removing either computer of a two-host group pushes the removal form to the other
+    /// one, then closes and forgets it: UNCONFIGURED, and no re-add without an add round.
+    #[test]
+    fn sec_8_8_remove_computer_pushes_removal_form() {
+        for target in ["hostA", "hostL"] {
+            let (mut c, _) = added_and_connected();
+            assert!(c.remove_computer(target).is_err()); // nothing received yet
+            c.on_settings("hostA", &settings("present"));
+            assert!(c.remove_computer("hostZ").is_err());
+            let acts = c.remove_computer(target).unwrap();
+            let push = acts
+                .iter()
+                .position(|x| matches!(x, Action::PushSettings { host, .. } if host == "hostA"))
+                .unwrap();
+            let close = acts
+                .iter()
+                .position(|x| matches!(x, Action::Close { host } if host == "hostA"))
+                .unwrap();
+            assert!(
+                push < close,
+                "the removal form goes out before the session closes"
+            );
+            let Action::PushSettings { arrangement, .. } = &acts[push] else {
+                unreachable!()
+            };
+            assert_eq!(
+                arrangement.encode_body_bytes(),
+                linflow_testvectors::bytes(&["ch8_lifecycle", "removed"])
+            );
+            assert!(!c.configured());
+            assert!(c.state.removed_by.contains("hostA"));
+        }
+    }
+
+    #[test]
+    fn remove_computer_needs_a_connected_peer() {
+        let (mut c, now) = added_and_connected();
+        c.on_settings("hostA", &settings("present"));
+        c.on_session_down("hostA", now);
+        assert!(c.remove_computer("hostA").is_err());
+        assert!(c.configured());
     }
 
     #[test]

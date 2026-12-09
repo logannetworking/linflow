@@ -10,7 +10,8 @@ only to say what linflow works with.
 
 ## Features
 
-- Join an existing Flow group, or add this computer from linflow itself
+- Join an existing Flow group, or add this computer from linflow itself; remove it again
+  from linflow or from Options+
 - Cross screen edges in both directions, with a linked keyboard following the mouse
 - Choose the linked keyboard, rearrange computers and set "hold Ctrl to cross"; changes are
   shared with the other computers
@@ -20,7 +21,8 @@ only to say what linflow works with.
 
 - KDE Plasma 6 on Wayland only; other desktops need a backend (see `docs/ARCHITECTURE.md`)
 - Mice on a Unifying or Bolt receiver only, not Bluetooth
-- Groups of three or more computers and removing a computer from linflow are untested
+- Groups of three or more computers are untested; removing a computer from linflow works only
+  in a group of two (remove it in Options+ otherwise)
 - Clipboard and drag-and-drop sharing are not implemented
 
 ## How it works
@@ -151,6 +153,12 @@ service with `RUST_LOG=debug` (`systemctl --user edit linflowd`, add
 `Environment=RUST_LOG=debug`) and attach the journal. Logs never contain the mouse's key or
 identifier, but they do contain computer names and IP addresses.
 
+## Removing this computer from Flow
+
+In a group of two, click **Remove from Flow…** in the linflow window while the other computer
+is connected. This ends the group on both computers. In larger groups, remove it in Options+
+on another computer. Either way, linflow then goes quiet until you add a computer again.
+
 ## Uninstall
 
 ```
@@ -159,7 +167,7 @@ rm -r ~/.config/linflow ~/.local/state/linflow
 rm ~/.config/autostart/io.github.logannetworking.Linflow.desktop
 ```
 
-Remove this computer from the group in Options+ on another computer as well.
+Remove this computer from Flow first (see above), so the other computers stop listing it.
 
 ## Security and privacy
 

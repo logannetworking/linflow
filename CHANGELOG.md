@@ -15,6 +15,7 @@ First release.
 ### Added
 
 - Join an existing Flow group, or add this computer from linflow.
+- Remove from Flow, from linflow, in a group of two computers.
 - Cross screen edges in both directions; the linked keyboard follows the mouse.
 - Shared group settings, synced with Options+: arrangement (order and layout), hold Ctrl to
   cross, keyboard link and the linked keyboard.

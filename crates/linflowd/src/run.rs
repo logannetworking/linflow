@@ -865,6 +865,17 @@ impl Daemon {
                 };
                 let _ = reply.send(answer);
             }
+            dbus::Command::RemoveComputer { host_id, reply } => {
+                let answer = match self.core.remove_computer(&host_id) {
+                    Ok(acts) => {
+                        self.exec(acts).await;
+                        self.publish();
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
             dbus::Command::StartAdd { reply } => {
                 const ADD_SECS: u64 = 120;
                 info!(

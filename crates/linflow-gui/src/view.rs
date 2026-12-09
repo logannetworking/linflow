@@ -72,6 +72,9 @@ pub struct View {
     pub keyboard_link: bool,
     /// Linked-keyboard picker (spec §7.7.1).
     pub kb_picker: KbPicker,
+    /// The other computer of a two-computer group while it is online: "Remove from Flow"
+    /// is offered (spec §8.8; larger groups are [OPEN]).
+    pub remove_other: Option<String>,
     pub boxes: Vec<ComputerBox>,
     pub rows: Vec<SlotRow>,
     /// "Keyboard follows the mouse · Clipboard sharing off · …"
@@ -225,6 +228,7 @@ impl View {
                 ctrl_required: false,
                 keyboard_link: false,
                 kb_picker: KbPicker::default(),
+                remove_other: None,
                 boxes: vec![],
                 rows: vec![],
                 flags: String::new(),
@@ -418,6 +422,10 @@ impl View {
             ctrl_required: s.arrangement.ctrl_required,
             keyboard_link: s.arrangement.keyboard_link,
             kb_picker: KbPicker::from_status(s),
+            remove_other: (boxes.len() == 2)
+                .then(|| boxes.iter().find(|b| !b.is_us && b.online))
+                .flatten()
+                .map(|b| b.name.clone()),
             boxes,
             rows,
             flags: flags_line(s),
@@ -660,6 +668,7 @@ mod tests {
         assert_eq!(v.boxes[0].slot, "Slot 2");
         assert!(!v.vertical);
         assert!(v.can_rearrange);
+        assert_eq!(v.remove_other.as_deref(), Some("peer-b"));
     }
 
     #[test]
@@ -743,6 +752,7 @@ mod tests {
         );
         assert_eq!(v.rows[1].status, "Offline");
         assert!(!v.boxes[0].online);
+        assert_eq!(v.remove_other, None); // offline: can't be told
         assert_eq!(v.tray_overlay(), "emblem-warning");
     }
 

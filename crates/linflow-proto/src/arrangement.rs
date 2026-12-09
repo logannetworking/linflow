@@ -327,6 +327,34 @@ impl Arrangement {
         Some(next)
     }
 
+    /// Host ids of the named records, in record order (`--remove-from-flow` and empty excluded).
+    pub fn named_hosts(&self) -> Vec<&str> {
+        self.slots
+            .iter()
+            .filter(|s| s.names_host())
+            .map(|s| s.host_id.as_str())
+            .collect()
+    }
+
+    /// The two-host removal form (§8.8 [CONFIRMED: decrypted capture]): every named record's
+    /// `host_id` becomes `"--remove-from-flow"` and its `keyboard_channel` UNSET; `channel`,
+    /// `enabled`, the empty record and the header stay. Counter + 1. Pushed by the computer on
+    /// which the user removes a computer; in a two-host group this dissolves the group for
+    /// both. `None` unless exactly two records are named: the form for larger groups is
+    /// §8.8 [OPEN].
+    pub fn removal_form(&self) -> Option<Self> {
+        if self.named_hosts().len() != 2 {
+            return None;
+        }
+        let mut next = self.clone();
+        for s in next.slots.iter_mut().filter(|s| s.names_host()) {
+            s.host_id = REMOVED_HOST_ID.to_owned();
+            s.keyboard_channel = UNSET_CHANNEL;
+        }
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
+    }
+
     /// The same arrangement with `layout` and its named hosts in `order` (§5.6.2: array
     /// position is place, 0 = left/top). Whole slot records move (channel, keyboard channel,
     /// `enabled` stay with their host); empty and removed slots keep their positions.

@@ -330,6 +330,11 @@ pub trait Linflow {
     /// connected peers as an edit of the arrangement (spec §5.6.1 `keyboard_link`).
     fn set_keyboard_link(&self, on: bool) -> zbus::Result<()>;
 
+    /// Remove a computer (this one or the other) from a two-computer Flow group: pushes the
+    /// spec §8.8 removal form to the other computer and forgets it. Fails with `InvalidArgs`
+    /// and a readable message for larger groups or when the other computer isn't connected.
+    fn remove_computer(&self, host_id: &str) -> zbus::Result<()>;
+
     /// Shut down cleanly and start again (same command line), e.g. to apply settings that
     /// need a restart. Replies before it goes.
     fn restart(&self) -> zbus::Result<()>;

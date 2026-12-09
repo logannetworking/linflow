@@ -53,6 +53,9 @@ Watch the log while testing: `journalctl --user -u linflowd -f` (add `RUST_LOG=d
 - [ ] Remove Linux in Options+: the log shows `removed from the arrangement`, then
   `UNCONFIGURED`, and linflow stops sending.
 - [ ] Re-adding after a removal works only with "add a computer" open on the peer.
+- [ ] **Remove from Flow…** in linflow (group of two, peer connected): after confirming, the
+  peer's Options+ no longer lists Linux and drops its Flow group; linflow shows no
+  arrangement and stops sending. "Add a computer" works again afterwards.
 
 ## GUI and packaging
 

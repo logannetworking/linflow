@@ -478,6 +478,10 @@ export component MainWindow inherits Window {
     callback settings-opened();
     callback start-daemon();
     callback start-add();
+    // The other computer of a two-computer group while online ("" = can't remove, §8.8).
+    in property <string> remove-other;
+    in-out property <bool> confirm-remove;
+    callback remove-from-flow();
     // Seconds left in add mode, 0 when off.
     in-out property <int> adding-left;
     // Online computers when add mode started; one more ends the countdown.
@@ -580,12 +584,19 @@ export component MainWindow inherits Window {
                     font-size: (12px * Theme.zoom);
                     color: Theme.muted;
                 }
-                if root.daemon-up: Button {
+                if root.daemon-up: HorizontalLayout {
                     x: parent.width - self.width - (8px * Theme.zoom);
                     y: (6px * Theme.zoom);
-                    text: root.adding-left > 0 ? "Looking for computers… " + root.adding-left + " s" : "Add a computer";
-                    enabled: root.adding-left == 0;
-                    clicked => { root.start-add(); }
+                    spacing: (6px * Theme.zoom);
+                    if root.remove-other != "": Button {
+                        text: "Remove from Flow…";
+                        clicked => { root.confirm-remove = true; }
+                    }
+                    Button {
+                        text: root.adding-left > 0 ? "Looking for computers… " + root.adding-left + " s" : "Add a computer";
+                        enabled: root.adding-left == 0;
+                        clicked => { root.start-add(); }
+                    }
                 }
                 if root.boxes.length == 0: VerticalLayout {
                     alignment: center;
@@ -945,6 +956,51 @@ export component MainWindow inherits Window {
                     }
                 }
 
+            }
+        }
+    }
+    if root.confirm-remove: Rectangle {
+        background: #00000060;
+        TouchArea { } // swallow clicks behind the dialog
+        Rectangle {
+            width: min(parent.width - (40px * Theme.zoom), (440px * Theme.zoom));
+            height: confirm-body.preferred-height;
+            border-radius: (10px * Theme.zoom);
+            border-width: (1px * Theme.zoom);
+            border-color: Theme.warn-border;
+            background: Theme.panel;
+            drop-shadow-blur: (16px * Theme.zoom);
+            drop-shadow-color: #00000050;
+            confirm-body := VerticalLayout {
+                padding: (18px * Theme.zoom);
+                spacing: (10px * Theme.zoom);
+                Text {
+                    text: "Remove from Flow?";
+                    font-weight: 600;
+                    font-size: (15px * Theme.zoom);
+                    color: Theme.text;
+                }
+                Text {
+                    text: "This ends the Flow group of this computer and " + root.remove-other + ", on both computers. The mouse stays where it is. To use Flow again, add a computer again.";
+                    wrap: word-wrap;
+                    color: Theme.muted;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: (8px * Theme.zoom);
+                    Button {
+                        text: "Cancel";
+                        clicked => { root.confirm-remove = false; }
+                    }
+                    Button {
+                        text: "Remove";
+                        primary: true;
+                        clicked => {
+                            root.confirm-remove = false;
+                            root.remove-from-flow();
+                        }
+                    }
+                }
             }
         }
     }
