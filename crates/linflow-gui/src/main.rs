@@ -7,8 +7,10 @@
 //! `--tray`: start with only the tray icon (for autostart). Without a tray host, the window is
 //! shown anyway and closing it quits.
 
+mod autostart;
 mod client;
 mod prefs;
+mod service;
 mod settings_view;
 mod tray;
 mod view;
@@ -224,6 +226,22 @@ fn main() -> anyhow::Result<()> {
             save(&p);
         }
     });
+    // Autostart is on by default (docs/GUI.md §1): once, on the first launch of an installed
+    // copy, so a build-tree run never registers itself.
+    {
+        let mut p = prefs.borrow_mut();
+        if !p.autostart_defaulted && autostart::installed() {
+            match autostart::set(true) {
+                Ok(()) => {
+                    info!("autostart turned on (first launch)");
+                    p.autostart_defaulted = true;
+                    save(&p);
+                }
+                Err(e) => warn!("autostart: {e:#}"),
+            }
+        }
+    }
+    window.set_autostart(autostart::enabled());
     let weak = window.as_weak();
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -231,6 +249,8 @@ fn main() -> anyhow::Result<()> {
         tray::Tray {
             view: View::from_status(None),
             window: weak.clone(),
+            rt: rt.handle().clone(),
+            autostart: autostart::enabled(),
         }
         .spawn(),
     );
@@ -242,6 +262,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let have_tray = tray.is_some();
+    let tray_for_toggle = tray.clone();
 
     // One ordered stream of views feeds both the window and the tray.
     let (tx, mut rx) = mpsc::unbounded_channel::<View>();
@@ -299,6 +320,7 @@ fn main() -> anyhow::Result<()> {
                 let msg = client::set_arrangement(vertical, order)
                     .await
                     .err()
+                    .map(|e| format!("Could not rearrange: {e}"))
                     .unwrap_or_default();
                 let _ = weak.upgrade_in_event_loop(move |w| w.set_action_error(msg.into()));
             });
@@ -339,6 +361,48 @@ fn main() -> anyhow::Result<()> {
                     });
                 }
             });
+        }
+    });
+    window.on_start_daemon({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || {
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let msg = service::start()
+                    .await
+                    .err()
+                    .map(|e| format!("Could not start linflow: {e}"))
+                    .unwrap_or_default();
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    w.set_settings_error(msg.clone().into());
+                    w.set_action_error(msg.into());
+                });
+            });
+        }
+    });
+    window.on_autostart_toggled({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |on| {
+            let now = match autostart::set(on) {
+                Ok(()) => on,
+                Err(e) => {
+                    warn!("autostart: {e:#}");
+                    if let Some(w) = weak.upgrade() {
+                        w.set_settings_error(format!("Start at login: {e:#}").into());
+                    }
+                    autostart::enabled()
+                }
+            };
+            if let Some(w) = weak.upgrade() {
+                w.set_autostart(now);
+            }
+            if let Some(h) = tray_for_toggle.clone() {
+                rt.spawn(async move {
+                    h.update(|t| t.autostart = now).await;
+                });
+            }
         }
     });
     window.on_settings_opened({

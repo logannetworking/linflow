@@ -14,7 +14,8 @@ pkgdesc="Unofficial clean-room Linux client for Logitech Flow (mouse/keyboard ha
 arch=(x86_64 aarch64)
 url="https://example.invalid/linflow" # TODO: public repository URL
 license=(GPL-3.0-or-later)
-depends=(gcc-libs glibc)
+# linflow-gui (Slint, software/femtovg renderer via winit): fontconfig, freetype, X11/Wayland libs.
+depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr)
 makedepends=(cargo git)
 optdepends=(
   'plasma-workspace: KDE Plasma desktop backend (edge detection and cursor placement)'
@@ -44,7 +45,7 @@ build() {
   cd linflow
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo build --frozen --release -p linflowd
+  cargo build --frozen --release -p linflowd -p linflow-gui
 }
 
 check() {
@@ -57,6 +58,9 @@ check() {
 package() {
   cd linflow
   install -Dm755 target/release/linflowd "$pkgdir/usr/bin/linflowd"
+  install -Dm755 target/release/linflow-gui "$pkgdir/usr/bin/linflow-gui"
+  install -Dm644 dist/io.github.logannetworking.Linflow.desktop \
+    "$pkgdir/usr/share/applications/io.github.logannetworking.Linflow.desktop"
 
   install -Dm644 dist/linflowd.service "$pkgdir/usr/lib/systemd/user/linflowd.service"
   sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/linflowd run|' \

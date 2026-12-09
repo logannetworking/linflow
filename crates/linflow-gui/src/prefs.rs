@@ -43,6 +43,9 @@ pub struct Prefs {
     pub theme: Theme,
     /// App-wide zoom in percent; snapped to [`ZOOM_STEPS`].
     pub zoom: u16,
+    /// Autostart has been turned on once by default (first launch of an installed copy), so
+    /// the user's later choice is never overridden.
+    pub autostart_defaulted: bool,
 }
 
 impl Default for Prefs {
@@ -50,6 +53,7 @@ impl Default for Prefs {
         Self {
             theme: Theme::System,
             zoom: 100,
+            autostart_defaulted: false,
         }
     }
 }

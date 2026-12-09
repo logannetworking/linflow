@@ -466,6 +466,9 @@ export component MainWindow inherits Window {
     // Changed settings that apply after the daemon restarts, as labels.
     in property <string> restart-pending;
     callback settings-opened();
+    callback start-daemon();
+    callback autostart-toggled(bool);
+    in-out property <bool> autostart;
     callback set-ctrl(bool);
     callback restart-daemon();
     in property <bool> restarting;
@@ -523,7 +526,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: (10px * Theme.zoom);
                     Text {
-                        text: "Could not rearrange: " + root.action-error;
+                        text: root.action-error;
                         wrap: word-wrap;
                         color: Theme.text;
                     }
@@ -560,10 +563,22 @@ export component MainWindow inherits Window {
                     font-size: (12px * Theme.zoom);
                     color: Theme.muted;
                 }
-                if root.boxes.length == 0: Text {
-                    text: root.daemon-up ? "No arrangement received yet." : root.summary + "\n" + root.hint;
-                    horizontal-alignment: center;
-                    color: Theme.muted;
+                if root.boxes.length == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: (12px * Theme.zoom);
+                    Text {
+                        text: root.daemon-up ? "No arrangement received yet." : root.summary;
+                        horizontal-alignment: center;
+                        color: Theme.muted;
+                    }
+                    if !root.daemon-up: HorizontalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Start linflow";
+                            primary: true;
+                            clicked => { root.start-daemon(); }
+                        }
+                    }
                 }
                 if root.boxes.length > 0: ArrangementArea {
                     boxes: root.boxes;
@@ -631,10 +646,20 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if !root.cfg.loaded: Text {
-                    text: root.daemon-up ? "Loading settings…" : "The linflow service is not running, so its settings can't be changed.";
-                    color: Theme.muted;
-                    wrap: word-wrap;
+                if !root.cfg.loaded: HorizontalLayout {
+                    spacing: (12px * Theme.zoom);
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.daemon-up ? "Loading settings…" : "linflow is not running, so its settings can't be changed.";
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                    if !root.daemon-up: Button {
+                        text: "Start linflow";
+                        primary: true;
+                        clicked => { root.start-daemon(); }
+                    }
                 }
 
                 if root.cfg.loaded: Section { text: "Crossing"; }
@@ -671,7 +696,7 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                Section { text: "Appearance"; }
+                Section { text: "This app"; }
                 Card {
                     SettingRow {
                         label: "Theme";
@@ -681,6 +706,14 @@ export component MainWindow inherits Window {
                             model: ["System", "Light", "Dark"];
                             current-index: root.theme;
                             selected(v) => { root.theme-chosen(self.current-index); }
+                        }
+                    }
+                    SettingRow {
+                        label: "Start at login";
+                        note: "";
+                        Switch {
+                            checked <=> root.autostart;
+                            toggled => { root.autostart-toggled(self.checked); }
                         }
                     }
                     SettingRow {

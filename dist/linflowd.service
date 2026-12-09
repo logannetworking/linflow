@@ -11,7 +11,9 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-Type=simple
+# Ready once the control interface's bus name is up (claimed before waiting for the mouse).
+Type=dbus
+BusName=io.github.logannetworking.Linflow
 ExecStart=%h/.cargo/bin/linflowd run
 Restart=on-failure
 RestartSec=5
@@ -25,6 +27,10 @@ StateDirectory=linflow
 StateDirectoryMode=0700
 RuntimeDirectory=linflow
 RuntimeDirectoryMode=0700
+# ~/.config/linflow: the daemon writes config.toml when settings change (GUI), which
+# ProtectSystem=strict would otherwise forbid.
+ConfigurationDirectory=linflow
+ConfigurationDirectoryMode=0700
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]

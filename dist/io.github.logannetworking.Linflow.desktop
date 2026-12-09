@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=linflow
+GenericName=Mouse handoff
+Comment=Move the mouse and keyboard between computers (Flow-compatible, unofficial)
+Exec=linflow-gui
+Icon=input-mouse
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=flow;mouse;keyboard;logitech;

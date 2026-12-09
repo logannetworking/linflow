@@ -233,7 +233,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     // Optional: the daemon works headless if there is no session bus.
     let (status_tx, status_rx) = watch::channel(Status::starting(&host_id));
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<dbus::Command>();
-    let _bus = match dbus::serve(status_rx, cmd_tx).await {
+    let bus = match dbus::serve(status_rx, cmd_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
             warn!("control interface unavailable (no GUI/status over D-Bus): {e:#}");
@@ -374,12 +374,47 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         k.stop().await;
     }
     d.core.state.save(&state_path)?;
-    if d.restart_requested {
-        // Let the D-Bus reply and the sessions' close frames go out before we exec.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        return Ok(Exit::Restart);
+    if !d.restart_requested {
+        return Ok(Exit::Stop);
     }
-    Ok(Exit::Stop)
+    // Under systemd, let it restart the unit: re-exec would drop our bus name, and systemd
+    // stops a Type=dbus service whose name goes away. Its stop job waits for us to exit.
+    if let (Some(c), Some(_)) = (&bus, std::env::var_os("INVOCATION_ID")) {
+        match systemd_restart(c).await {
+            Ok(()) => {
+                info!("asked systemd to restart our unit");
+                return Ok(Exit::Stop);
+            }
+            Err(e) => warn!("systemd restart failed, re-executing instead: {e:#}"),
+        }
+    }
+    // Let the D-Bus reply and the sessions' close frames go out before we exec.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    Ok(Exit::Restart)
+}
+
+/// Ask the systemd user manager to restart the unit this process runs in.
+async fn systemd_restart(c: &zbus::Connection) -> anyhow::Result<()> {
+    const SYSTEMD: &str = "org.freedesktop.systemd1";
+    let reply = c
+        .call_method(
+            Some(SYSTEMD),
+            "/org/freedesktop/systemd1",
+            Some("org.freedesktop.systemd1.Manager"),
+            "GetUnitByPID",
+            &(std::process::id(),),
+        )
+        .await?;
+    let unit: zbus::zvariant::OwnedObjectPath = reply.body().deserialize()?;
+    c.call_method(
+        Some(SYSTEMD),
+        unit.as_str(),
+        Some("org.freedesktop.systemd1.Unit"),
+        "Restart",
+        &("replace",),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Why [`run`] returned.
