@@ -25,15 +25,22 @@ crates/linflowd       + src/dbus.rs: serves the interface; talks to run.rs over 
 crates/linflow-gui    Slint app.
   ui/*.slint          window: Status, Peers, Arrangement, Settings pages
   src/client.rs       zbus proxy on a tokio thread → slint::invoke_from_event_loop
-  src/tray.rs         StatusNotifierItem (ksni crate): icon by state, menu
-  src/service.rs      start/stop/restart via systemd's own D-Bus API (org.freedesktop.systemd1)
-  src/autostart.rs    create/remove ~/.config/autostart/linflow-gui.desktop
+  src/tray.rs         StatusNotifierItem (ksni crate): app icon + state emblem; menu: Open,
+                      Start/Restart service, Start at login, Quit
+  src/service.rs      start a stopped daemon via systemd (StartUnit); restart a running one via
+                      its Restart()
+  src/autostart.rs    create/remove ~/.config/autostart/io.github.logannetworking.Linflow.desktop
+                      (Exec=<binary> --tray); on by default once, on the first installed launch
+dist/icons/           app icon (window, menu, tray); the window's xdg app id is the bus name so
+                      Wayland finds it through the .desktop file
 ```
 
 The GUI is optional. If it crashes, flow keeps working, and it must handle the daemon being
 absent or restarting by showing "daemon not running" and reconnecting when the bus name reappears.
 
-Daemon control goes to systemd directly, not to linflowd, because the daemon can't start itself.
+Starting goes to systemd directly, because a stopped daemon can't start itself. Restarting goes
+to the daemon's `Restart()`, which asks systemd to restart its own unit when it runs under it
+(`Type=dbus` stops a service whose bus name disappears, so re-exec is only the fallback).
 
 ## 3. D-Bus interface (sketch)
 
@@ -65,7 +72,7 @@ The exact types and problem codes are defined in `crates/linflow-ipc`.
 | `SetArrangement(s layout, as order)` | "horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards |
 | `SetCtrlRequired(b)` | group flag `ctrl_key` (§5.6.1), pushed as a non-owner edit like `SetArrangement`; verified live against macOS (both directions) |
 | `Restart()` | clean shutdown, then re-exec of the same binary and arguments (same PID, so systemd keeps tracking it). Replies first |
-| `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. G5 |
+| `Leave()` | *deferred* (see §6): remove this computer from Flow by pushing the §8.8 removal form |
 
 **Signals:** only the standard `PropertiesChanged`. The GUI derives tray notifications from
 changes in `Problems` and `Peers` (e.g. a new `removed` problem). This keeps one source of truth.
@@ -131,13 +138,12 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
 | G2 ✓ | Window layout "D" (sidebar; arrangement area with computer boxes; slot table with OS from the device), tray, theme (system/light/dark) and zoom (GUI prefs in `$XDG_CONFIG_HOME/linflow/gui.json`). Mockups: design canvas "linflow window design" | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
 | G3 | Arrangement view | matches Options+ layout on the Mac |
 | G4 ✓ | Settings: Get/SetSettings, config writer, live apply, Ctrl toggle, Restart now | toggle keyboard follow, cross without restart, behaviour changes |
-| G5 | `Leave`, autostart toggle, packaging, tray restart (uses `Restart()`) | restart from tray; autostart on/off survives relogin; Leave → check Options+ on the Mac drops this computer, send me the post-leave log |
+| G5 ✓ | Start/Restart from window and tray, autostart toggle, packaging (GUI binary, .desktop, icon; unit `Type=dbus` + `ConfigurationDirectory`) | restart from tray; autostart on/off survives relogin |
+| later | Leave / remove a computer (maintainer decision 2026-12-08: deferred). Needs: the 2-host §8.8 removal form, a decision for 3-host groups ([OPEN]), and removing a *single other* computer as the vendor app allows | Leave → check the Mac's app drops this computer; send me the post-leave log |
 
 Each milestone: fmt + clippy clean, unit tests for the pure parts (settings validation,
 live/restart classification, config round-trip, state → property mapping).
 
 ## 7. Needs your OK / input
 
-- **New dependencies** in Cargo.toml: `slint`, `ksni`, plus `slint-build` (build-time).
-- **Config-as-code changes** at G5: PKGBUILD (new binary, `.desktop` files), optionally
-  `linflowd.service` `Type=dbus` + `BusName=`.
+Nothing open: the dependencies and the G5 config-as-code changes were approved and made.
