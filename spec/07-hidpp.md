@@ -330,8 +330,8 @@ response payload:
 ```
 fn 1 GetHostInfo(u8 host_index) -> payload:
   u8 host_index
-  u8 status              non-zero = slot paired/connected
-  u8 bus_type            [INFERRED]
+  u8 status              non-zero = slot paired (see below)
+  u8 bus_type            see table below
   u8 (reserved)
   u8 name_len            current name length in bytes
   u8 name_max_len        writable maximum
@@ -343,6 +343,31 @@ fn 3 GetHostFriendlyName(u8 host_index, u8 byte_offset) -> payload:
 
 fn 4 SetHostFriendlyName(u8 host_index, u8 byte_offset, u8 chunk[≤14])
 ```
+
+**Slot state, as the vendor software interprets it.** [INFERRED: static, for the vendor's
+interpretation] [CONFIRMED: live, for the values seen, listed below]
+- **paired** = `status != 0`. `status` does not tell paired apart from connected. Live, paired
+  slots read `status = 1` and an empty slot read `status = 0, bus_type = 0`.
+- **connected** is not a field. The vendor treats a slot as connected when its index equals
+  the device's `current_host` (0x1814 fn 0 / 0x1815 fn 0). Only one slot is ever connected.
+- **`bus_type`** is used as-is, with no translation:
+
+| `bus_type` | Meaning |
+|---|---|
+| 0 | invalid / empty slot |
+| 1 | Unifying-style receiver |
+| 2 | USB cable |
+| 3 | Bluetooth (classic) |
+| 4 | Bluetooth Low Energy |
+| 5 | BLE Pro: a slot paired through the newer receiver family |
+
+[CONFIRMED: live] A mouse and a keyboard, each paired to two newer-family receivers, reported
+`bus_type = 5` on both receiver slots. The mouse's third slot, paired over Bluetooth, reported
+4. Values 1 and 3 were not seen. The keyboard-link test in §7.7.1 only needs "2 = USB cable,
+any other non-zero = wireless".
+
+Live response bytes beyond the fields above: byte 3 read 1 on every paired slot and 0 on the
+empty one [OPEN: meaning]. Byte 5 (`name_max_len`) read 0x18 (24) on every slot.
 
 - Read: call fn 3 with offsets 0, 14, 28, … until `name_len` bytes are collected.
 - Write: only when fn 0 capability bit 1 is set. Write `host_index = current_host` (this host's
@@ -440,8 +465,31 @@ in the Settings `keyboard_id`/`keyboard_serial` (ch. 5 §5.6.1).
      Bluetooth).
 - So "Flow-capable keyboard" means a multi-host keyboard with two or more wireless pairings. It
   is **not** a test for 0x0021, a test for 0x1814 alone, or a transport type. The per-slot paired,
-  connected and bus-type values are probably the device's own Easy-Switch host table (0x1815
-  host info, per the public HID++ docs). [INFERRED]
+  connected and bus-type values come from the device's own Easy-Switch host table: 0x1815 fn 1
+  per slot, plus `current_host`. See §7.6.2 for how each is derived. In those terms, items 3 and 4
+  are: the current slot's `bus_type` is not 2, and at least two slots have `status != 0` and a
+  `bus_type` other than 2. [INFERRED: static]
+- **Device kind and display name.** The vendor UI takes both from its own device record. The
+  device-type and display-name fields there are the ones the vendor's per-model catalogue
+  carries for each model id (§7.7.1 exclusion list; same id format). [INFERRED: static] The
+  vendor engine can also read HID++ feature 0x0005 (device name and type) and the receiver's
+  pairing records. Which source wins for an unknown model was not traced. [OPEN]
+- **Client guidance.** Without a catalogue, a client SHOULD:
+  - take the device kind from HID++ 0x0005 fn 2 (device type) or from the receiver's pairing
+    record (per the public HID++ docs and the Solaar library);
+  - take the display name from 0x0005 or the receiver's pairing-record name;
+  - cache both while the device is reachable, so the picker can show a device that is currently
+    on another host's slot (§7.1.2: its features cannot be read then).
+
+  [CONFIRMED: live] Matching the name reported this way (via the public Solaar library) found
+  the mouse and keyboard behind a receiver.
+
+  [CONFIRMED: live] 0x0005 fn 2 returned device type 0 for the keyboard and 3 for the mouse,
+  matching the public HID++ docs (0 = keyboard, 3 = mouse).
+
+  [CONFIRMED: live] While both devices were on another host's slot and answered no HID++
+  request, the receiver's pairing records still gave the correct kind (mouse/keyboard) and name
+  for each. So the pairing record is the source to use for a device that is away.
 - If no device qualifies, the list holds one placeholder entry ("no compatible keyboard"). The
   keyboard-link UI is **hidden** unless the list has two or more entries, or one real entry.
 
