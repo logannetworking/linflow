@@ -80,6 +80,12 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_target(false)
         .init();
+    // No core dumps: they would hold the device and session keys (review 2026-12-08 L1).
+    if let Err(e) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        tracing::warn!("could not disable core dumps: {e}");
+    }
     let cli = Cli::parse();
     let cfg = config::Config::load(cli.config.as_deref())?;
     match cli.cmd {

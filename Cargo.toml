@@ -14,7 +14,7 @@ linflow-proto = { path = "crates/linflow-proto" }
 linflow-hidpp = { path = "crates/linflow-hidpp" }
 linflow-testvectors = { path = "crates/linflow-testvectors" }
 linflow-ipc = { path = "crates/linflow-ipc" }
-aes-gcm = "0.10"
+aes-gcm = { version = "0.10", features = ["zeroize"] }
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 sha2 = "0.10"
 zeroize = { version = "1", features = ["derive"] }

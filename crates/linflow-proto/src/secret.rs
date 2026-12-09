@@ -15,6 +15,24 @@ impl Secret32 {
         Self(bytes)
     }
 
+    /// Fill the secret in place (no un-zeroized temporary), e.g. from a hash or an RNG.
+    pub fn from_fn(fill: impl FnOnce(&mut [u8; 32])) -> Self {
+        let mut s = Self([0u8; 32]);
+        fill(&mut s.0);
+        s
+    }
+
+    /// Fresh random bytes, filled in place.
+    pub fn random(rng: &mut impl crate::entropy::Entropy) -> Self {
+        Self::from_fn(|b| rng.fill(b))
+    }
+
+    /// Constant-time comparison with borrowed bytes.
+    pub fn eq_bytes(&self, other: &[u8; 32]) -> bool {
+        use subtle::ConstantTimeEq;
+        self.0.ct_eq(other).into()
+    }
+
     /// Copy from a borrowed buffer without an intermediate un-zeroized array.
     pub fn copy_from(bytes: &[u8; 32]) -> Self {
         let mut s = Self([0u8; 32]);

@@ -94,11 +94,16 @@ impl DeviceKey {
     /// Buffers with endianness 1 (spec §2.1, §1.4).
     pub fn derive(identity: DeviceIdentity, identifier: &DeviceIdentifier) -> Self {
         let preimage = Self::preimage(identity, identifier);
-        let key: [u8; 32] = Sha256::digest(preimage.as_slice()).into();
+        // Hash straight into the secret, with no plain copy of the key (review L1).
+        let key = Secret32::from_fn(|out| {
+            let mut h = Sha256::new();
+            h.update(preimage.as_slice());
+            h.finalize_into(out.into());
+        });
         Self {
             identity,
             key_id: identity.key_id(),
-            key: Secret32::new(key),
+            key,
         }
     }
 
@@ -148,6 +153,6 @@ impl DeviceKey {
     #[doc(hidden)]
     /// Test hook: compare against a known key without exposing it through `Debug`.
     pub fn key_equals(&self, expected: &[u8; 32]) -> bool {
-        self.key == Secret32::new(*expected)
+        self.key.eq_bytes(expected)
     }
 }

@@ -9,6 +9,10 @@ publish.workspace = true
 
 [dependencies]
 aes-gcm.workspace = true
+# Only to turn on wiping of the AES key schedule and GHASH key on drop (review L1).
+aes = { version = "0.8", features = ["zeroize"] }
+ghash = { version = "0.5", features = ["zeroize"] }
+polyval = { version = "0.6", features = ["zeroize"] }
 x25519-dalek.workspace = true
 sha2.workspace = true
 zeroize.workspace = true

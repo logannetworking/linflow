@@ -270,7 +270,7 @@ impl InitiatorParams {
             x25519_params_id: rng.array(),
             key_id: rng.array(),
             key_blob_id: rng.array(),
-            private_key: Secret32::new(rng.array()),
+            private_key: Secret32::random(rng),
         }
     }
 }
@@ -426,7 +426,7 @@ impl ResponderParams {
             responder_seq0: u64::from_be_bytes(rng.array()),
             initiator_seq0: u64::from_be_bytes(rng.array()),
             key_blob_id: rng.array(),
-            private_key: Secret32::new(rng.array()),
+            private_key: Secret32::random(rng),
         }
     }
 }
