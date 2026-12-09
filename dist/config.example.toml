@@ -25,6 +25,7 @@
 # device_connect_delay_ms = 1000
 # dial = true      # connect to peers when their discovery arrives (§8.5)
 # listen = false   # experimental: accept peers on TCP 59869 (§8.5 [OPEN])
+# advertised_port = 59869  # experimental: TCP port in our Pings and listened on (§4.3 [INFERRED])
 
 [policy]
 # allow_sharing = false    # clipboard / drag-and-drop: OFF unless you opt in

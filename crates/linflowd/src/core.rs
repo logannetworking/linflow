@@ -13,7 +13,7 @@ use linflow_proto::device_key::DeviceIdentity;
 use linflow_proto::message::Message;
 use linflow_proto::packets::{
     Announce, Beacon, DiscoveryPacket, InitiateDiscovery, PORT_DISCOVERY_BROADCAST,
-    PORT_DISCOVERY_UNICAST, PORT_SESSION, Ping,
+    PORT_DISCOVERY_UNICAST, Ping,
 };
 use tracing::{info, warn};
 
@@ -262,7 +262,7 @@ impl Core {
                     PORT_DISCOVERY_UNICAST
                 };
                 let mut out = vec![];
-                if let Some(a) = self.announce(b.flag, PORT_SESSION) {
+                if let Some(a) = self.announce(b.flag, self.cfg.session.advertised_port) {
                     out.push(Action::Udp {
                         to: SocketAddrV4::new(ip, port),
                         payload: Ping(a).to_bytes(),
@@ -320,7 +320,7 @@ impl Core {
         );
         let mut out = vec![Action::Persist];
         if self.cfg.discovery.ping_owner_on_add {
-            if let Some(a) = self.announce(1, PORT_SESSION) {
+            if let Some(a) = self.announce(1, self.cfg.session.advertised_port) {
                 out.push(Action::Udp {
                     to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
                     payload: Ping(a).to_bytes(),
@@ -708,6 +708,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use linflow_proto::message::Message;
+    use linflow_proto::packets::PORT_SESSION;
 
     const DEV: DeviceIdentity = DeviceIdentity {
         devid: 0x0002_1234,

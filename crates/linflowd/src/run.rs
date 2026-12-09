@@ -598,6 +598,7 @@ impl Daemon {
             return;
         }
         match session::listen(
+            self.core.cfg.session.advertised_port,
             self.key.clone(),
             self.core.cfg.session.hello_timeout_ms,
             self.hello_tx.clone(),

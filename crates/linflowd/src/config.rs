@@ -100,6 +100,9 @@ pub struct SessionConfig {
     /// Dial configured peers when their discovery arrives (§8.5 [CONFIRMED]: the only way a
     /// client was ever connected). Turning it off is for experiments with `listen`.
     pub dial: bool,
+    /// TCP port put in our Pings and listened on. The spec saw only 59869 and infers it is the
+    /// sender's session port (§4.3 [INFERRED]); other values are for testing that.
+    pub advertised_port: u16,
 }
 
 impl Default for SessionConfig {
@@ -114,6 +117,7 @@ impl Default for SessionConfig {
             backoff_reset_ms: 60_000,
             listen: false,
             dial: true,
+            advertised_port: linflow_proto::packets::PORT_SESSION,
         }
     }
 }

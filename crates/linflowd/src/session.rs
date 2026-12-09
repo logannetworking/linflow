@@ -150,17 +150,15 @@ pub struct Hello {
 /// Each accepted connection must send a ClientHello under the device key within the hello
 /// timeout; it is then handed to `hellos`. Everything else is logged and closed.
 pub async fn listen(
+    port: u16,
     key: Arc<DeviceKey>,
     hello_timeout_ms: u64,
     hellos: mpsc::UnboundedSender<Hello>,
 ) -> anyhow::Result<()> {
-    let l = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_SESSION))
+    let l = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))
         .await
-        .with_context(|| format!("binding TCP {PORT_SESSION}"))?;
-    info!(
-        port = PORT_SESSION,
-        "listening for incoming sessions (§8.5 [OPEN])"
-    );
+        .with_context(|| format!("binding TCP {port}"))?;
+    info!(port, "listening for incoming sessions (§8.5 [OPEN])");
     tokio::spawn(async move {
         loop {
             let (sock, from) = match l.accept().await {
