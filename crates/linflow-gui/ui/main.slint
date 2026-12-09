@@ -472,7 +472,10 @@ export component MainWindow inherits Window {
     callback start-daemon();
     callback start-add();
     // Seconds left in add mode, 0 when off.
-    in property <int> adding-left;
+    in-out property <int> adding-left;
+    // Online computers when add mode started; one more ends the countdown.
+    in-out property <int> adding-base;
+    in-out property <int> online-now;
     callback autostart-toggled(bool);
     in-out property <bool> autostart;
     callback set-ctrl(bool);

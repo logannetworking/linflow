@@ -302,6 +302,9 @@ impl Core {
             return vec![];
         }
         info!(peer = %p.host_id, slot = p.channel, %ip, "add trigger: provisional peer");
+        if self.add_until.take().is_some() {
+            info!("add mode ended: found a computer");
+        }
         self.state.peers.insert(
             p.host_id.clone(),
             PeerRecord {
@@ -903,6 +906,7 @@ mod tests {
             a.iter()
                 .any(|x| matches!(x, Action::Dial { host, .. } if host == "hostB"))
         );
+        assert!(!c.adding(now), "found a computer: add mode ends");
         // Outside add mode a flag-1 Beacon adds nobody.
         let mut c2 = core();
         let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
