@@ -104,7 +104,8 @@ Recommendation: start with whichever matches your daily desktop, keep the trait 
   hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, restricted address
   families to UNIX/INET/INET6/NETLINK).
 - Ports 59869–59871 are unprivileged; firewall needs UDP 59870/59871 inbound (and TCP 59869 only
-  if we ever act as responder). We'll document this; we won't touch firewall config.
+  if we ever act as responder). The Arch package opens the profile to any source on install
+  and closes it on removal (local policy, decided 2026-12-08).
 
 ## 5. Config and state (§8.2)
 
