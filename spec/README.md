@@ -72,15 +72,15 @@ on the wire. It is stated only as expected peer behaviour.
 
 ## Chapters
 
-| # | File | Topic | Status |
-|---|---|---|---|
-| 1 | `01-encoding.md` | Primitive encodings, Serializable envelope | Draft |
-| 2 | `02-framing-and-crypto.md` | Device key, encrypted frame, session key derivation | Draft |
-| 3 | `03-session-handshake.md` | TCP :59869 Hello / Promote / DHEParams | Draft |
-| 4 | `04-discovery.md` | UDP discovery: InitiateDiscovery, Beacon, Ping | Draft |
-| 5 | `05-session-packets.md` | Heartbeat, Settings (arrangement), DeviceData, GlobalData | Draft |
-| 6 | `06-flow-control.md` | InitiateFlow, SetCurrentHost, edge semantics | Draft |
-| 7 | `07-hidpp.md` | HID++ features used (0x0003, 0x0021, 0x1814, 0x1815) + forbidden calls | Draft |
-| 8 | `08-lifecycle.md` | Pairing, configured vs unconfigured, unpair | Draft |
-| 9 | `09-user-facing.md` | User-facing capabilities a UI can build on (non-normative) | Draft |
-| A | `vectors/vectors.json` | Machine-readable synthetic test vectors (hex strings), one object per chapter section; the same values appear inline in ch. 1–8 | Draft |
+| # | File | Topic |
+|---|---|---|
+| 1 | `01-encoding.md` | Primitive encodings, Serializable envelope |
+| 2 | `02-framing-and-crypto.md` | Device key, encrypted frame, session key derivation |
+| 3 | `03-session-handshake.md` | TCP :59869 Hello / Promote / DHEParams |
+| 4 | `04-discovery.md` | UDP discovery: InitiateDiscovery, Beacon, Ping |
+| 5 | `05-session-packets.md` | Heartbeat, Settings (arrangement), DeviceData, GlobalData |
+| 6 | `06-flow-control.md` | InitiateFlow, SetCurrentHost, edge semantics |
+| 7 | `07-hidpp.md` | HID++ features used (0x0003, 0x0005, 0x0021, 0x1814, 0x1815) + forbidden calls |
+| 8 | `08-lifecycle.md` | Pairing, configured vs unconfigured, unpair |
+| 9 | `09-user-facing.md` | User-facing capabilities a UI can build on (non-normative) |
+| A | `vectors/vectors.json` | Machine-readable synthetic test vectors (hex strings), one object per chapter section; the same values appear inline in ch. 1–8 |
