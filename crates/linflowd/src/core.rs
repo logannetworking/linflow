@@ -268,6 +268,14 @@ impl Core {
                         payload: Ping(a).to_bytes(),
                     });
                 }
+                // Add mode started here (local policy, experiment): a flag-1 Beacon answering
+                // our flag-1 InitiateDiscovery adds its sender, as a flag-1 Ping does (§8.4).
+                // Live 2026-12-08: the Mac placed us in its arrangement after our Pings but
+                // never sent a Ping or dialed, so without this no session ever starts.
+                if b.flag == 1 && self.adding(now) && !self.state.peers.contains_key(&b.host_id) {
+                    out.extend(self.maybe_add(b, ip, now, unix));
+                    return out;
+                }
                 out.extend(self.peer_seen(&b.host_id, b.channel, ip, now));
                 out
             }
@@ -886,9 +894,22 @@ mod tests {
             payload: want
         }));
         assert!(c.on_incoming("hostA", now).is_ok());
-        // Expired: silent again.
-        let later = now + Duration::from_secs(121);
-        assert!(c.on_tick(later, 0).is_empty());
+        c.on_session_down("hostA", now);
+        // A flag-1 Beacon answering us adds its sender and dials it.
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
+        let a = c.on_discovery(from(6), 59870, &b, now, 0);
+        assert!(c.state.peers.contains_key("hostB"));
+        assert!(
+            a.iter()
+                .any(|x| matches!(x, Action::Dial { host, .. } if host == "hostB"))
+        );
+        // Outside add mode a flag-1 Beacon adds nobody.
+        let mut c2 = core();
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
+        c2.on_discovery(from(6), 59870, &b, now, 0);
+        assert!(!c2.configured());
+        // Add mode ends; hostB stays (now configured, normal broadcasting).
+        assert!(!c.adding(now + Duration::from_secs(121)));
     }
 
     #[test]
