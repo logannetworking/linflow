@@ -39,6 +39,18 @@ Answers must come back as spec updates (with evidence labels), not as code or in
     - Is anything about the picked keyboard sent besides the Settings fields (e.g. a separate
       packet, or a GlobalData entry)?
 
+15. **§7.7.1 (keyboard picker, asked 2026-12-09, follow-up to Q14)** The picker needs three
+    facts per local device that the spec does not yet say how to obtain:
+    - **Device kind** ("it is a keyboard"). Where does the vendor software get it: HID++ 0x0005
+      device type, the receiver's pairing records (Bolt/Unifying registers), the model id, or
+      something else? Behind a Bolt receiver the Linux kernel names every device "Logitech USB
+      Receiver", so it is no help.
+    - **Display name** ("MX Keys"). Same question: 0x0005 name, receiver pairing records, a
+      model table shipped with the software, or cached from an earlier connection?
+    - **`bus_type` values** in the 0x1815 fn 1 host record (§7.6.2): which value means USB
+      cable, receiver and Bluetooth, so the "no slot on USB now / two or more wireless pairings"
+      test can be applied. Does `status` distinguish paired from connected?
+
 ## Non-blocking (defaults chosen, would like confirmation)
 
 5. **§5.2** Native heartbeat body form, its fields, and the peer's idle-close limit.
