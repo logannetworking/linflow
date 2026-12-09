@@ -3,27 +3,22 @@
 post_install() {
   cat <<'EOF'
 
-==> linflow: finish setup (as your normal user unless noted)
+==> linflow: finish setup
 
-  1. Firewall: only needed if ufw or firewalld is active. Use your LAN's range:
+  1. Open "linflow" from your app menu and click "Start linflow".
+
+  2. Firewall (only if ufw or firewalld is on). Use your LAN's range:
        ufw:        sudo ufw allow from 192.168.1.0/24 to any app linflow
        firewalld:  sudo firewall-cmd --permanent --add-service=linflow && sudo firewall-cmd --reload
 
-  2. Device access: a udev rule was installed. If linflow reports no access to the receiver,
-     replug it (or log out and in).
+  3. Switch the mouse to this computer once (Easy-Switch), then add this computer
+     from Logi Options+ (Flow) on your other computer.
 
-  3. Start linflow in your desktop session:
-       systemctl --user enable --now linflowd
-
-  4. Switch the mouse to this computer once (Easy-Switch). Then on the other computer:
-     Logi Options+ -> Flow -> add a computer.
-
-  Status:  linflowd status        Logs:  journalctl --user -u linflowd -f
-  Config:  /usr/share/doc/linflow/config.example.toml -> ~/.config/linflow/config.toml
+  If the receiver isn't found, replug it.
 
 EOF
 }
 
 post_upgrade() {
-  echo "==> linflow: restart to use the new version:  systemctl --user restart linflowd"
+  echo "==> linflow: restart it to use the new version (tray menu -> Restart linflow service)"
 }
