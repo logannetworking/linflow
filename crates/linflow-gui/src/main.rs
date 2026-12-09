@@ -395,6 +395,9 @@ fn main() -> anyhow::Result<()> {
             });
         }
     });
+    // Opening the app starts the service (a no-op if it is running). Failure is shown on the
+    // Overview, where the "Start linflow" button stays as the manual fallback.
+    window.invoke_start_daemon();
     window.on_autostart_toggled({
         let weak = window.as_weak();
         let rt = rt.handle().clone();

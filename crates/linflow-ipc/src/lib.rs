@@ -28,7 +28,8 @@ pub const UNSET: u32 = u32::MAX;
 /// Daemon lifecycle as shown to users.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lifecycle {
-    /// Waiting for the shared device to read its key (first run, nothing cached).
+    /// First run, nothing cached: waiting for the shared device and for a peer's discovery
+    /// frame confirming which device is shared.
     Starting,
     /// No peers: silent, waiting to be added (spec §8.2).
     Unconfigured,
@@ -241,7 +242,7 @@ impl Status {
                 code: problem::DEVICE_NOT_HERE.to_owned(),
                 section: "§7.1".to_owned(),
                 host: String::new(),
-                message: "Switch the mouse to this computer once so linflow can read its key."
+                message: "Waiting for the mouse and your other computer: switch the mouse here once, and keep Flow running on the other computer."
                     .to_owned(),
             }],
         }

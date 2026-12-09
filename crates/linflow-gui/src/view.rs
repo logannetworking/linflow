@@ -207,7 +207,7 @@ impl View {
         };
         let hint = match &glance {
             Glance::Starting => {
-                "Switch the mouse to this computer once so linflow can read its key.".to_owned()
+                "Waiting for the mouse and your other computer: switch the mouse here once, and keep Flow running on the other computer.".to_owned()
             }
             Glance::Unconfigured => "Add this computer from Flow on another computer.".to_owned(),
             Glance::Here | Glance::Idle => {
