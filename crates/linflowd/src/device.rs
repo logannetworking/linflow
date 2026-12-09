@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
+use linflow_hidpp::call::FEATURE_HOSTS_INFO;
 use linflow_hidpp::enumerate::{Candidate, find_change_host_devices, find_flow_devices};
 use linflow_hidpp::{
     Device, HidppError, Hidraw, HostInfo, HostOs, NameWrite, ShorterName, SlotLabel,
@@ -180,21 +181,24 @@ impl Worker {
                     let _ = r.send(Ok(self.keyboard_slot(kb)));
                 }
                 Cmd::SetOs(os, r) => {
-                    let res = self
-                        .mouse()
-                        .and_then(|h| h.dev.set_host_os(os).map_err(Into::into));
+                    let res = self.slot_call("slot OS", |d| d.set_host_os(os));
                     let _ = r.send(res);
                 }
                 Cmd::SlotLabels(r) => {
-                    let res = self
-                        .mouse()
-                        .and_then(|h| h.dev.host_slots().map_err(Into::into));
+                    let res = self.slot_call("slot labels", |d| {
+                        d.host_slots().and_then(|s| {
+                            // No slots means a reply from somewhere else: treat as a failure.
+                            if s.is_empty() {
+                                Err(HidppError::ShortReply)
+                            } else {
+                                Ok(s)
+                            }
+                        })
+                    });
                     let _ = r.send(res);
                 }
                 Cmd::SetName(name, shorter, r) => {
-                    let res = self
-                        .mouse()
-                        .and_then(|h| h.dev.set_host_name(&name, shorter).map_err(Into::into));
+                    let res = self.slot_call("slot name", |d| d.set_host_name(&name, shorter));
                     let _ = r.send(res);
                 }
             }
@@ -246,6 +250,37 @@ impl Worker {
             .iter_mut()
             .find(|h| h.identity == id)
             .context("selected device has no handle")
+    }
+
+    /// A 0x1815 call on the mouse. On failure, log where it went (device and feature index,
+    /// not secret), forget cached feature indices (§7.2) and retry once.
+    fn slot_call<T>(
+        &mut self,
+        what: &str,
+        mut f: impl FnMut(&mut Device<Hidraw>) -> Result<T, HidppError>,
+    ) -> anyhow::Result<T> {
+        let h = self.mouse()?;
+        match f(&mut h.dev) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                debug!(
+                    what,
+                    device_index = h.dev.device_index(),
+                    node = %h.candidate.node.path.display(),
+                    feature_1815 = ?h.dev.cached_feature_index(FEATURE_HOSTS_INFO),
+                    "0x1815 call failed ({e}); clearing feature cache and retrying"
+                );
+                h.dev.clear_feature_cache();
+                let res = f(&mut h.dev);
+                debug!(
+                    what,
+                    feature_1815 = ?h.dev.cached_feature_index(FEATURE_HOSTS_INFO),
+                    ok = res.is_ok(),
+                    "0x1815 retry"
+                );
+                res.map_err(Into::into)
+            }
+        }
     }
 
     fn host_info(&mut self) -> anyhow::Result<HostInfo> {

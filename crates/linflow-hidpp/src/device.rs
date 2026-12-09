@@ -110,6 +110,11 @@ impl<T: Transport> Device<T> {
         self.timeout = t;
     }
 
+    /// The cached index of `feature`, if looked up already (diagnostics; not secret).
+    pub fn cached_feature_index(&self, feature: u16) -> Option<u8> {
+        self.features.get(&feature).copied()
+    }
+
     /// Forget cached feature indices (after the device reconnects, §7.2).
     pub fn clear_feature_cache(&mut self) {
         self.features.clear();

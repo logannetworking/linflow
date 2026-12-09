@@ -86,7 +86,12 @@ sessions. Raw logs are local only; nothing below contains secrets.
   and crossing followed the new edges (Linux above Mac: Bottom edge). Over the 10 s after each push it
   sent no SettingsPacket or acknowledgement, only flow traffic (SetCurrentHost, InitiateFlow). Two
   pushes 2 s apart (counter 24 then 25) were both taken. Never sent: corner layouts (still [OPEN]).
-- **§7.6.2 shorter names and 0x1815 after a restart, 2026-12-08.** Not answered yet. With
-  `policy.shorter_slot_name = "write"`, every 0x1815 call after a flow-in failed: fn 0 reported
-  0 hosts, the name read timed out, and fn 8 got error 0x07 (invalid function). The same calls had
-  worked earlier that day. Still open.
+- **§7.6.2 shorter names, 2026-12-08 (unexplained).** With `policy.shorter_slot_name = "write"`,
+  our slot (slot 1 on the device, wire 0) held "Logitech Bolt receiver" (22 bytes). A plain 13-byte
+  write was read back exactly (name_len 13). Within 0.5 s a full read of all three slots showed our
+  slot back at "Logitech Bolt receiver". The Mac's slot (wire 1, previously its host name), which we
+  never write, showed the same string. Question: does the device or receiver reset names on its own,
+  or did the Mac's software rewrite them? Before that run, two daemon starts each saw every 0x1815
+  call fail after a flow-in (fn 0 reported 0 hosts, name read timeout, fn 8 error 0x07 invalid
+  function). The next start worked first time. Cause unknown; failed reads now leave the cached
+  labels alone, and slot calls retry once after clearing the feature cache.
