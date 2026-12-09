@@ -56,14 +56,14 @@ pub const CLOSED: &str = "closed";
 /// Run a session to completion. Always ends with exactly one `Down` event.
 pub async fn run(
     p: SessionParams,
-    accepted: Option<Hello>,
+    accepted: Option<Incoming>,
     cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: mpsc::UnboundedSender<(String, SessEvent)>,
 ) {
     let host = p.host.clone();
     let res = match accepted {
         None => run_inner(p, cmds, &events).await,
-        Some(h) => run_accepted(p, h, cmds, &events).await,
+        Some(inc) => run_accepted(p, inc, cmds, &events).await,
     };
     let reason = match res {
         Ok(()) => CLOSED.to_owned(),
@@ -113,7 +113,7 @@ async fn run_inner(
     .await
     .context("connect timeout")?
     .context("connect")?;
-    sock.set_nodelay(true)?;
+    tune(&sock)?;
     debug!(peer = %p.host, %addr, "connected; sending ClientHello");
 
     // 1–3: Hello / ServerHello / Promote under the device key (§3.2).
@@ -135,30 +135,58 @@ async fn run_inner(
     sock.write_all(&seal_device_frame(&p.key, &promote.to_bytes(), &mut rng))
         .await?;
     info!(peer = %p.host, responder = %est.peer_host_id, "session established (we dialed)");
-    steady(p, sock, dec, est.session, est.peer_host_id, cmds, events).await
+    steady(
+        p,
+        sock,
+        dec,
+        est.session,
+        est.peer_host_id,
+        None,
+        cmds,
+        events,
+    )
+    .await
 }
 
-/// A connection accepted on TCP 59869 whose ClientHello decrypted and parsed (§3.2 step 1).
-pub struct Hello {
+/// Local policy (not in the spec): drop a connection whose peer stops acknowledging our data for
+/// this long. TCP keepalive would never fire, as our 1 s heartbeats keep the link busy (§5.2).
+const TCP_USER_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn tune(sock: &TcpStream) -> anyhow::Result<()> {
+    sock.set_nodelay(true)?;
+    socket2::SockRef::from(sock).set_tcp_user_timeout(Some(TCP_USER_TIMEOUT))?;
+    Ok(())
+}
+
+/// An accepted connection that completed the whole responder handshake (§3.2) and whose first
+/// session-key frame decrypted. Only then do we know the initiator holds the ephemeral private
+/// key behind its ClientHello: a replayed ClientHello + Promote cannot get this far
+/// (review 2026-12-08 H1).
+pub struct Incoming {
     pub from: SocketAddrV4,
     pub sock: TcpStream,
     pub dec: StreamDecoder,
-    pub hello: ClientHello,
+    pub session: ps::Session,
+    pub peer_host_id: String,
+    /// Plaintext of the first session frame (normally a heartbeat, §5.7 step 1).
+    pub first: Vec<u8>,
 }
 
-/// Listen on TCP 59869 (spec §3.1, §8.5: optional for a client; [OPEN] against native peers).
-/// Each accepted connection must send a ClientHello under the device key within the hello
-/// timeout; it is then handed to `hellos`. Everything else is logged and closed.
+/// Listen on TCP `port` (spec §3.1, §8.5: the higher slot is dialed by the lower one).
+/// Each accepted connection must complete the handshake and send one valid session frame, each
+/// step within the hello timeout; only then is it handed to `incoming`. Everything else is
+/// logged and closed without touching any peer state.
 pub async fn listen(
     port: u16,
     key: Arc<DeviceKey>,
+    own_host_id: String,
     hello_timeout_ms: u64,
-    hellos: mpsc::UnboundedSender<Hello>,
+    incoming: mpsc::UnboundedSender<Incoming>,
 ) -> anyhow::Result<()> {
     let l = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))
         .await
         .with_context(|| format!("binding TCP {port}"))?;
-    info!(port, "listening for incoming sessions (§8.5 [OPEN])");
+    info!(port, "listening for incoming sessions (§8.5)");
     tokio::spawn(async move {
         loop {
             let (sock, from) = match l.accept().await {
@@ -174,21 +202,15 @@ pub async fn listen(
             };
             info!(%from, "incoming TCP connection");
             let key = key.clone();
-            let hellos = hellos.clone();
+            let own = own_host_id.clone();
+            let incoming = incoming.clone();
             tokio::spawn(async move {
-                match timeout(
-                    Duration::from_millis(hello_timeout_ms),
-                    read_client_hello(sock, from, &key),
-                )
-                .await
-                {
-                    Ok(Ok(h)) => {
-                        let _ = hellos.send(h);
+                let step = Duration::from_millis(hello_timeout_ms);
+                match accept(sock, from, &key, &own, step).await {
+                    Ok(inc) => {
+                        let _ = incoming.send(inc);
                     }
-                    Ok(Err(e)) => info!(%from, "incoming connection dropped: {e:#}"),
-                    Err(_) => {
-                        info!(%from, "incoming connection dropped: no ClientHello within timeout (§3.6)")
-                    }
+                    Err(e) => info!(%from, "incoming connection dropped: {e:#}"),
                 }
             });
         }
@@ -196,14 +218,22 @@ pub async fn listen(
     Ok(())
 }
 
-async fn read_client_hello(
+/// Responder side of §3.2, up to and including the first session-key frame.
+async fn accept(
     mut sock: TcpStream,
     from: SocketAddrV4,
     key: &DeviceKey,
-) -> anyhow::Result<Hello> {
-    sock.set_nodelay(true)?;
+    own_host_id: &str,
+    step: Duration,
+) -> anyhow::Result<Incoming> {
+    tune(&sock)?;
+    let mut rng = OsEntropy;
     let mut dec = StreamDecoder::new();
-    let frame = read_frame(&mut sock, &mut dec).await?;
+
+    // 1: ClientHello under the device key.
+    let frame = timeout(step, read_frame(&mut sock, &mut dec))
+        .await
+        .context("no ClientHello within timeout (§3.6)")??;
     let payload =
         ps::open_device_frame(key, &frame).context("first frame (not our device key?)")?;
     let hello = ClientHello::from_bytes(&payload).map_err(|e| {
@@ -215,60 +245,87 @@ async fn read_client_hello(
             payload.len()
         )
     })?;
-    Ok(Hello {
-        from,
-        sock,
-        dec,
-        hello,
-    })
-}
 
-/// Responder side of §3.2: ServerHello, then wait for Promote, then the steady loop.
-async fn run_accepted(
-    p: SessionParams,
-    h: Hello,
-    cmds: mpsc::UnboundedReceiver<SessCmd>,
-    events: &mpsc::UnboundedSender<(String, SessEvent)>,
-) -> anyhow::Result<()> {
-    let mut rng = OsEntropy;
-    let Hello {
-        mut sock,
-        mut dec,
-        hello,
-        from,
-    } = h;
+    // 2: ServerHello.
     let (resp, sh) =
-        Responder::on_client_hello(&p.own_host_id, &hello, ResponderParams::random(&mut rng))
+        Responder::on_client_hello(own_host_id, &hello, ResponderParams::random(&mut rng))
             .map_err(|e| anyhow!("ClientHello rejected: {e}"))?;
-    sock.write_all(&seal_device_frame(&p.key, &sh.to_bytes(), &mut rng))
+    sock.write_all(&seal_device_frame(key, &sh.to_bytes(), &mut rng))
         .await?;
-    let frame = timeout(
-        Duration::from_millis(p.cfg.hello_timeout_ms),
-        read_frame(&mut sock, &mut dec),
-    )
-    .await
-    .context("no Promote within timeout")??;
-    let payload = ps::open_device_frame(&p.key, &frame).context("Promote frame")?;
+
+    // 3: Promote. It is not bound to the ServerHello (§3.3), so it proves nothing on its own.
+    let frame = timeout(step, read_frame(&mut sock, &mut dec))
+        .await
+        .context("no Promote within timeout")??;
+    let payload = ps::open_device_frame(key, &frame).context("Promote frame")?;
     let promote = PromoteConnection::from_bytes(&payload).context("Promote parse")?;
     let est = resp
         .on_promote(&promote)
         .map_err(|e| anyhow!("Promote rejected: {e}"))?;
-    info!(peer = %p.host, %from, "session established (peer dialed us)");
-    steady(p, sock, dec, est.session, est.peer_host_id, cmds, events).await
+
+    // 4: the initiator's first session frame (§5.7 step 1). Decrypting it under the fresh session
+    // key is the proof of freshness (local policy, review 2026-12-08 H1).
+    let mut session = est.session;
+    let frame = timeout(step, read_frame(&mut sock, &mut dec))
+        .await
+        .context("no session frame after Promote within timeout (replayed handshake?)")??;
+    let first = session
+        .open(&frame)
+        .map_err(|e| anyhow!("first session frame (replayed handshake?): {e}"))?;
+    Ok(Incoming {
+        from,
+        sock,
+        dec,
+        session,
+        peer_host_id: est.peer_host_id,
+        first,
+    })
 }
 
-/// Steps 4+ of §3.2, the same for both roles.
+/// Responder: the handshake is already verified (`accept`); run the steady loop.
+async fn run_accepted(
+    p: SessionParams,
+    inc: Incoming,
+    cmds: mpsc::UnboundedReceiver<SessCmd>,
+    events: &mpsc::UnboundedSender<(String, SessEvent)>,
+) -> anyhow::Result<()> {
+    info!(peer = %p.host, from = %inc.from, "session established (peer dialed us)");
+    steady(
+        p,
+        inc.sock,
+        inc.dec,
+        inc.session,
+        inc.peer_host_id,
+        Some(inc.first),
+        cmds,
+        events,
+    )
+    .await
+}
+
+/// Steps 4+ of §3.2, the same for both roles. `first` is a session frame the responder already
+/// opened during `accept`.
+#[allow(clippy::too_many_arguments)]
 async fn steady(
     p: SessionParams,
     sock: TcpStream,
     mut dec: StreamDecoder,
     mut session: ps::Session,
     peer_host_id: String,
+    first: Option<Vec<u8>>,
     mut cmds: mpsc::UnboundedReceiver<SessCmd>,
     events: &mpsc::UnboundedSender<(String, SessEvent)>,
 ) -> anyhow::Result<()> {
     let mut rng = OsEntropy;
     let _ = events.send((p.host.clone(), SessEvent::Up { peer_host_id }));
+    if let Some(payload) = first {
+        match decode_payload(&payload, &p.key) {
+            Ok(pkt) => {
+                let _ = events.send((p.host.clone(), SessEvent::Packet(pkt)));
+            }
+            Err(e) => warn!(peer = %p.host, "dropping malformed session packet: {e}"),
+        }
+    }
 
     // 4+: heartbeat immediately and every interval, from an independent timer (§5.2).
     let hb = Duration::from_millis(p.cfg.heartbeat_ms);
@@ -320,5 +377,122 @@ async fn steady(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use linflow_proto::device_key::{DeviceIdentifier, DeviceIdentity};
+
+    // Synthetic device (spec §5.9 values; not a real device).
+    fn key() -> DeviceKey {
+        DeviceKey::derive(
+            DeviceIdentity {
+                devid: 0x0002_1234,
+                serial: 0xDEAD_BEEF,
+            },
+            &DeviceIdentifier::new([7; 32]),
+        )
+    }
+
+    /// Drive a genuine initiator against `accept`; returns every byte the initiator sent.
+    async fn genuine(key: &DeviceKey) -> (anyhow::Result<Incoming>, Vec<u8>) {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let client = async {
+            let mut rng = OsEntropy;
+            let mut sent = Vec::new();
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            let (init, hello) = Initiator::start("hostA", InitiatorParams::random(&mut rng));
+            let f = seal_device_frame(key, &hello.to_bytes(), &mut rng);
+            s.write_all(&f).await.unwrap();
+            sent.extend_from_slice(&f);
+            let mut dec = StreamDecoder::new();
+            let frame = read_frame(&mut s, &mut dec).await.unwrap();
+            let sh = ServerHello::from_bytes(&ps::open_device_frame(key, &frame).unwrap()).unwrap();
+            let (mut est, promote) = init.on_server_hello(&sh).unwrap();
+            let f = seal_device_frame(key, &promote.to_bytes(), &mut rng);
+            s.write_all(&f).await.unwrap();
+            sent.extend_from_slice(&f);
+            let f = est.session.seal(&heartbeat("hostA"), &mut rng);
+            s.write_all(&f).await.unwrap();
+            sent.extend_from_slice(&f);
+            (s, sent)
+        };
+        let server = async {
+            let (sock, SocketAddr::V4(from)) = l.accept().await.unwrap() else {
+                unreachable!()
+            };
+            accept(sock, from, key, "hostB", Duration::from_secs(2)).await
+        };
+        let (res, (_keep_open, sent)) = tokio::join!(server, client);
+        (res, sent)
+    }
+
+    #[tokio::test]
+    async fn sec_3_2_responder_accepts_genuine_initiator_after_first_frame() {
+        let key = key();
+        let (res, _) = genuine(&key).await;
+        let inc = res.unwrap();
+        assert_eq!(inc.peer_host_id, "hostA");
+        assert!(matches!(
+            decode_payload(&inc.first, &key).unwrap(),
+            SessionPacket::Heartbeat(_)
+        ));
+    }
+
+    /// Review 2026-12-08 H1: replaying a captured ClientHello, Promote and first session frame
+    /// must not yield a session (the replayed frame is under the old session key).
+    #[tokio::test]
+    async fn review_h1_replayed_handshake_is_rejected() {
+        let key = key();
+        let (_, captured) = genuine(&key).await;
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let attacker = async {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            s.write_all(&captured).await.unwrap();
+            s
+        };
+        let server = async {
+            let (sock, SocketAddr::V4(from)) = l.accept().await.unwrap() else {
+                unreachable!()
+            };
+            accept(sock, from, &key, "hostB", Duration::from_millis(500)).await
+        };
+        let (res, _s) = tokio::join!(server, attacker);
+        let err = format!("{:#}", res.err().expect("replay must be rejected"));
+        assert!(err.contains("replayed handshake"), "{err}");
+    }
+
+    /// Replaying only ClientHello + Promote (no session frame) times out without a session.
+    #[tokio::test]
+    async fn review_h1_handshake_without_session_frame_is_rejected() {
+        let key = key();
+        let (_, captured) = genuine(&key).await;
+        // Drop the third frame: keep the first two device frames only.
+        let mut dec = StreamDecoder::new();
+        dec.push(&captured);
+        let a = dec.next_frame().unwrap().unwrap();
+        let b = dec.next_frame().unwrap().unwrap();
+        let two = [a, b].concat();
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let attacker = async {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            s.write_all(&two).await.unwrap();
+            s
+        };
+        let server = async {
+            let (sock, SocketAddr::V4(from)) = l.accept().await.unwrap() else {
+                unreachable!()
+            };
+            accept(sock, from, &key, "hostB", Duration::from_millis(300)).await
+        };
+        let (res, _s) = tokio::join!(server, attacker);
+        let err = format!("{:#}", res.err().expect("must be rejected"));
+        assert!(err.contains("no session frame after Promote"), "{err}");
     }
 }

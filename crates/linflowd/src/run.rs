@@ -214,7 +214,7 @@ struct Daemon {
     /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
     incoming: HashSet<String>,
     /// Where accepted connections go; `listening` once session::listen is running.
-    hello_tx: mpsc::UnboundedSender<session::Hello>,
+    hello_tx: mpsc::UnboundedSender<session::Incoming>,
     listening: bool,
     /// Set by the control interface's Restart(): leave the loop and start again.
     restart_requested: bool,
@@ -311,7 +311,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     };
 
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
-    let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Hello>();
+    let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Incoming>();
     let (link_tx, mut link_rx) = mpsc::unbounded_channel::<Connection>();
     let mut d = Daemon {
         flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
@@ -600,6 +600,7 @@ impl Daemon {
         match session::listen(
             self.core.cfg.session.advertised_port,
             self.key.clone(),
+            self.core.host_id.clone(),
             self.core.cfg.session.hello_timeout_ms,
             self.hello_tx.clone(),
         )
@@ -611,8 +612,8 @@ impl Daemon {
     }
 
     /// A peer dialed us (session::listen). Accept it if the core agrees.
-    fn on_incoming(&mut self, h: session::Hello) {
-        let host = h.hello.host_id.clone();
+    fn on_incoming(&mut self, h: session::Incoming) {
+        let host = h.peer_host_id.clone();
         let from = h.from;
         if let Err(why) = self.core.on_incoming(&host, Instant::now()) {
             info!(peer = %host, %from, "incoming session refused: {why}");
@@ -622,7 +623,7 @@ impl Daemon {
             self.core.on_session_down(&host, Instant::now());
             return;
         };
-        info!(peer = %host, %from, "peer dialed us; answering (§8.5 [OPEN])");
+        info!(peer = %host, %from, "peer dialed us; handshake verified (§8.5)");
         self.incoming.insert(host.clone());
         let (tx, rx) = mpsc::unbounded_channel();
         self.sessions.insert(host.clone(), tx);

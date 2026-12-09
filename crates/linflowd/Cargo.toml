@@ -24,6 +24,7 @@ clap = { version = "4", features = ["derive"] }
 if-addrs = "0.13"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 evdev = { version = "0.13", features = ["tokio"] }
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
