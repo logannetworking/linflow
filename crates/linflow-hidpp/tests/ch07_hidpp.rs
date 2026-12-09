@@ -31,6 +31,9 @@ fn sec_7_0_every_call_variant_is_allowed_and_never_fn2() {
         Call::RootGetFeature { feature: 0x0021 },
         Call::RootPing,
         Call::FirmwareInfo,
+        Call::DeviceNameCount,
+        Call::DeviceNameChunk { offset: 0 },
+        Call::DeviceType,
         Call::CryptoIdentifierRead { second_half: false },
         Call::CryptoIdentifierRead { second_half: true },
         Call::ChangeHostGetInfo,
@@ -67,6 +70,7 @@ fn sec_7_8_allow_list_exact() {
     let allowed: &[(u16, &[u8])] = &[
         (FEATURE_ROOT, &[0, 1]),
         (FEATURE_FIRMWARE_INFO, &[0]),
+        (0x0005, &[0, 1, 2]),
         (FEATURE_CRYPTO_IDENTIFIER, &[0, 1]),
         (FEATURE_CHANGE_HOST, &[0, 1]),
         (FEATURE_HOSTS_INFO, &[0, 1, 3, 4, 7, 8]),
@@ -335,6 +339,61 @@ fn sec_7_5_2_switch_after_cache_cleared_still_switches() {
 fn timeout_when_device_silent() {
     let mut d = Device::new(MockTransport::default(), 1);
     assert!(matches!(d.ping(), Err(HidppError::Timeout)));
+}
+
+/// Simulated keyboard: 0x0005 at index 4 ("MX Keys S", type 0), 0x1815 at 0x0b with three
+/// slots: receiver (5), Bluetooth (4), empty.
+fn sim_keyboard(req: &[u8]) -> Vec<Vec<u8>> {
+    let mut reply = vec![0u8; 20];
+    reply[..4].copy_from_slice(&req[..4]);
+    reply[0] = 0x11;
+    let name = b"MX Keys S";
+    match (req[2], req[3] >> 4) {
+        (0, 0) => {
+            reply[4] = match u16::from_be_bytes([req[4], req[5]]) {
+                0x0005 => 4,
+                0x1815 => 0x0b,
+                _ => 0,
+            }
+        }
+        (4, 0) => reply[4] = 9,
+        (4, 1) => {
+            let off = usize::from(req[4]);
+            let rest = &name[off.min(name.len())..];
+            reply[4..4 + rest.len().min(16)].copy_from_slice(&rest[..rest.len().min(16)]);
+        }
+        (4, 2) => reply[4] = 0,
+        (0x0b, 0) => reply[4..8].copy_from_slice(&[0x13, 0x08, 3, 0]),
+        (0x0b, 1) => {
+            let h = req[4];
+            let (st, bus) = match h {
+                0 => (1, 5),
+                1 => (1, 4),
+                _ => (0, 0),
+            };
+            reply[4..10].copy_from_slice(&[h, st, bus, st, 0, 0x18]);
+        }
+        _ => return vec![],
+    }
+    vec![reply]
+}
+
+/// Spec §7.7.1 client guidance: kind and name from 0x0005, bus types from 0x1815 fn 1.
+#[test]
+fn sec_7_7_1_keyboard_kind_name_and_buses() {
+    let mut d = Device::new(
+        MockTransport {
+            responder: Some(sim_keyboard),
+            ..Default::default()
+        },
+        2,
+    );
+    assert_eq!(d.device_kind().unwrap(), 0);
+    assert_eq!(d.device_name().unwrap(), "MX Keys S");
+    assert_eq!(
+        d.host_buses().unwrap(),
+        vec![(true, 5), (true, 4), (false, 0)]
+    );
 }
 
 #[test]

@@ -11,6 +11,8 @@ use thiserror::Error;
 
 pub const FEATURE_ROOT: u16 = 0x0000;
 pub const FEATURE_FIRMWARE_INFO: u16 = 0x0003;
+/// Device name and type (public HID++ 2.0 docs; spec §7.7.1 client guidance).
+pub const FEATURE_DEVICE_NAME: u16 = 0x0005;
 pub const FEATURE_CRYPTO_IDENTIFIER: u16 = 0x0021;
 pub const FEATURE_CHANGE_HOST: u16 = 0x1814;
 pub const FEATURE_HOSTS_INFO: u16 = 0x1815;
@@ -19,6 +21,7 @@ pub const FEATURE_HOSTS_INFO: u16 = 0x1815;
 const ALLOW_LIST: &[(u16, &[u8])] = &[
     (FEATURE_ROOT, &[0, 1]),              // GetFeature, GetProtocolVersion (ping)
     (FEATURE_FIRMWARE_INFO, &[0]),        // GetEntityCount / device info
+    (FEATURE_DEVICE_NAME, &[0, 1, 2]),    // name length, name chars, device type (read-only)
     (FEATURE_CRYPTO_IDENTIFIER, &[0, 1]), // read halves. NEVER 2 (§7.0).
     (FEATURE_CHANGE_HOST, &[0, 1]),       // GetHostInfo, SetCurrentHost
     (FEATURE_HOSTS_INFO, &[0, 1, 3, 4, 7, 8]),
@@ -56,6 +59,12 @@ pub enum Call {
     RootPing,
     /// 0x0003 fn 0.
     FirmwareInfo,
+    /// 0x0005 fn 0: name length.
+    DeviceNameCount,
+    /// 0x0005 fn 1: name bytes from `offset`.
+    DeviceNameChunk { offset: u8 },
+    /// 0x0005 fn 2: device type (0 = keyboard, 3 = mouse; spec §7.7.1 [CONFIRMED: live]).
+    DeviceType,
     /// 0x0021 fn 0 (first half) or fn 1 (second half).
     CryptoIdentifierRead { second_half: bool },
     /// 0x1814 fn 0.
@@ -87,6 +96,9 @@ impl Call {
             Self::RootGetFeature { feature } => (FEATURE_ROOT, 0, feature.to_be_bytes().to_vec()),
             Self::RootPing => (FEATURE_ROOT, 1, vec![]),
             Self::FirmwareInfo => (FEATURE_FIRMWARE_INFO, 0, vec![]),
+            Self::DeviceNameCount => (FEATURE_DEVICE_NAME, 0, vec![]),
+            Self::DeviceNameChunk { offset } => (FEATURE_DEVICE_NAME, 1, vec![*offset]),
+            Self::DeviceType => (FEATURE_DEVICE_NAME, 2, vec![]),
             Self::CryptoIdentifierRead { second_half } => {
                 (FEATURE_CRYPTO_IDENTIFIER, u8::from(*second_half), vec![])
             }

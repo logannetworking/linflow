@@ -305,6 +305,50 @@ impl<T: Transport> Device<T> {
         Ok((name, max))
     }
 
+    /// `(paired, bus_type)` of every Easy-Switch slot (0x1815 fn 0, 1; spec §7.6.2).
+    pub fn host_buses(&mut self) -> Result<Vec<(bool, u8)>, HidppError> {
+        let feat = self.call(&Call::HostsGetFeatureInfos)?;
+        let nb = *feat.get(2).ok_or(HidppError::ShortReply)?;
+        let mut out = Vec::with_capacity(usize::from(nb));
+        for host_index in 0..nb {
+            let info = self.call(&Call::HostsGetHostInfo { host_index })?;
+            if info.first() != Some(&host_index) {
+                return Err(HidppError::WrongEcho);
+            }
+            let paired = info.get(1).is_some_and(|s| *s != 0);
+            out.push((paired, info.get(2).copied().unwrap_or(0)));
+        }
+        Ok(out)
+    }
+
+    /// 0x0005 fn 2: device type (public HID++ 2.0 docs; spec §7.7.1: 0 = keyboard).
+    pub fn device_kind(&mut self) -> Result<u8, HidppError> {
+        let p = self.call(&Call::DeviceType)?;
+        p.first().copied().ok_or(HidppError::ShortReply)
+    }
+
+    /// 0x0005 fn 0 + fn 1: the device's marketing name (public HID++ 2.0 docs). Capped at
+    /// 64 bytes; non-UTF-8 bytes are replaced.
+    pub fn device_name(&mut self) -> Result<String, HidppError> {
+        const MAX: usize = 64;
+        let p = self.call(&Call::DeviceNameCount)?;
+        let len = usize::from(*p.first().ok_or(HidppError::ShortReply)?).min(MAX);
+        let mut name = Vec::with_capacity(len);
+        while name.len() < len {
+            let offset = u8::try_from(name.len()).map_err(|_| HidppError::ShortReply)?;
+            let chunk = self.call(&Call::DeviceNameChunk { offset })?;
+            if chunk.is_empty() {
+                return Err(HidppError::ShortReply);
+            }
+            let take = (len - name.len()).min(chunk.len());
+            name.extend_from_slice(&chunk[..take]);
+        }
+        if let Some(end) = name.iter().position(|b| *b == 0) {
+            name.truncate(end);
+        }
+        Ok(String::from_utf8_lossy(&name).trim().to_owned())
+    }
+
     /// Name and OS record of every Easy-Switch slot (0x1815 fn 0, 1, 3, 7; spec §7.6.2,
     /// §7.6.3). Read-only. A slot whose OS record cannot be read keeps `os: None`
     /// (the fn 7 layout is [INFERRED]).
@@ -318,6 +362,7 @@ impl<T: Transport> Device<T> {
                 return Err(HidppError::WrongEcho);
             }
             let paired = info.get(1).is_some_and(|s| *s != 0);
+            let bus_type = info.get(2).copied().unwrap_or(0);
             let name = self.host_name(host_index).map(|(n, _)| n)?;
             let os = self
                 .call(&Call::HostsGetOsVersion { host_index })
@@ -326,6 +371,7 @@ impl<T: Transport> Device<T> {
             out.push(SlotLabel {
                 host_index,
                 paired,
+                bus_type,
                 name,
                 os,
             });
@@ -473,6 +519,8 @@ pub struct SlotLabel {
     pub host_index: u8,
     /// fn 1 status byte non-zero (spec §7.6.2).
     pub paired: bool,
+    /// fn 1 `bus_type` (spec §7.6.2: 2 = USB cable, other non-zero = wireless).
+    pub bus_type: u8,
     pub name: String,
     pub os: Option<HostOs>,
 }
