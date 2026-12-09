@@ -19,15 +19,23 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Build tools
-        run: pacman -Syu --noconfirm --needed git rust fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr
+        run: pacman -Syu --noconfirm --needed git rust cargo-about fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # pkgver counts commits
+          fetch-depth: 0 # makepkg clones the tag from this repository
+      - name: Tag matches Cargo and PKGBUILD versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          pkg_ver=$(sed -n 's/^pkgver=//p' packaging/arch/linflow/PKGBUILD)
+          echo "tag=$tag Cargo.toml=$cargo_ver PKGBUILD=$pkg_ver"
+          test "$tag" = "$cargo_ver" && test "$tag" = "$pkg_ver"
+          grep -q "^## \[$tag\]" CHANGELOG.md || { echo "CHANGELOG.md has no [$tag] entry"; exit 1; }
       - name: makepkg (as an unprivileged user; makepkg refuses root)
         run: |
           useradd -m builder
           git config --system --add safe.directory '*'
-          cp -r packaging/arch /home/builder/arch
+          cp -r packaging/arch/linflow /home/builder/arch
           chown -R builder: /home/builder/arch
           cd /home/builder/arch
           su builder -c "LINFLOW_SOURCE='git+file://$GITHUB_WORKSPACE#tag=$GITHUB_REF_NAME' makepkg --noconfirm -f"

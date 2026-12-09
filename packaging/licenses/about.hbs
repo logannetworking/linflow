@@ -1,0 +1,23 @@
+Third-party software in linflow
+===============================
+
+linflow's own code is MPL-2.0 (see /usr/share/licenses/linflow/LICENSE). The linflow-gui
+binary links Slint under its GPL-3.0-only option, so that binary as distributed is GPL-3.0.
+It includes the following crates, under the licences below.
+
+{{#each overview}}
+- {{{name}}} ({{count}} crates)
+{{/each}}
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

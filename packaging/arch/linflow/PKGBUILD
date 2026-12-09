@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: The linflow contributors
+# SPDX-License-Identifier: MPL-2.0
+# Arch / CachyOS package for a linflow release (tag v$pkgver).
+# The release workflow builds it from the tag (LINFLOW_SOURCE=git+file://...#tag=v$pkgver).
+# For the current checkout use ../linflow-git instead.
+# udev: pacman's 35-systemd-udev-reload hook reloads and re-triggers devices, so no udevadm call
+# here. Future .deb/.rpm postinst scripts must run `udevadm control --reload` and
+# `udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input
+# --subsystem-match=misc` themselves.
+
+pkgname=linflow
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Unofficial clean-room Linux client for Logitech Flow (mouse/keyboard handoff between computers)"
+arch=(x86_64 aarch64)
+url="https://github.com/logannetworking/linflow"
+# Sources are MPL-2.0; linflow-gui links Slint under GPL-3.0-only, so that binary is GPL-3.0.
+license=(MPL-2.0 GPL-3.0-only)
+# linflow-gui (Slint, software/femtovg renderer via winit): fontconfig, freetype, X11/Wayland libs.
+depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr)
+makedepends=(cargo cargo-about git)
+optdepends=(
+  'plasma-workspace: KDE Plasma desktop backend (edge detection and cursor placement)'
+  'ufw: firewall profile installed to /etc/ufw/applications.d/linflow'
+  'firewalld: firewall service installed as "linflow"'
+)
+conflicts=(linflow-git)
+backup=(etc/ufw/applications.d/linflow)
+install=linflow.install
+source=("linflow::${LINFLOW_SOURCE:-git+https://github.com/logannetworking/linflow.git#tag=v$pkgver}")
+sha256sums=(SKIP)
+
+prepare() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p linflowd -p linflow-gui
+  cargo about generate --frozen -c packaging/licenses/about.toml \
+    packaging/licenses/about.hbs -o target/THIRD-PARTY-LICENSES.txt
+}
+
+check() {
+  cd linflow
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd linflow
+  install -Dm755 target/release/linflowd "$pkgdir/usr/bin/linflowd"
+  install -Dm755 target/release/linflow-gui "$pkgdir/usr/bin/linflow-gui"
+  install -Dm644 dist/io.github.logannetworking.Linflow.desktop \
+    "$pkgdir/usr/share/applications/io.github.logannetworking.Linflow.desktop"
+  install -Dm644 dist/icons/io.github.logannetworking.Linflow.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.logannetworking.Linflow.svg"
+
+  install -Dm644 dist/linflowd.service "$pkgdir/usr/lib/systemd/user/linflowd.service"
+  sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/linflowd run|' \
+    "$pkgdir/usr/lib/systemd/user/linflowd.service"
+
+  install -Dm644 dist/70-linflow.rules "$pkgdir/usr/lib/udev/rules.d/70-linflow.rules"
+  install -Dm644 dist/ufw-linflow "$pkgdir/etc/ufw/applications.d/linflow"
+  install -Dm644 dist/firewalld-linflow.xml "$pkgdir/usr/lib/firewalld/services/linflow.xml"
+
+  install -Dm644 dist/config.example.toml "$pkgdir/usr/share/doc/linflow/config.example.toml"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/linflow/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/linflow/CHANGELOG.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 target/THIRD-PARTY-LICENSES.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
+}

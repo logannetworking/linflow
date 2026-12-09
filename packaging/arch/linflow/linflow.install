@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: The linflow contributors
+# SPDX-License-Identifier: MPL-2.0
+
+post_install() {
+  cat <<'EOF'
+
+==> linflow: finish setup
+
+  1. Open "linflow" from your app menu and click "Start linflow".
+
+  2. Firewall (only if ufw or firewalld is on):
+       ufw:        sudo ufw allow linflow
+       firewalld:  sudo firewall-cmd --permanent --add-service=linflow && sudo firewall-cmd --reload
+
+  3. Switch the mouse to this computer once (Easy-Switch), then add this computer
+     from Logi Options+ (Flow) on your other computer.
+
+  If the receiver isn't found, replug it.
+
+EOF
+}
+
+post_upgrade() {
+  echo "==> linflow: restart it to use the new version (tray menu -> Restart linflow service)"
+}

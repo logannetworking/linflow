@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MPL-2.0
 # Arch / CachyOS package for linflow, built from git.
 # Builds from https://github.com/logannetworking/linflow. To build this checkout instead:
-#   cd packaging/arch && LINFLOW_SOURCE="git+file://$(realpath ../..)" makepkg -si
+#   cd packaging/arch/linflow-git && LINFLOW_SOURCE="git+file://$(realpath ../../..)" makepkg -si
 # udev: pacman's 35-systemd-udev-reload hook reloads and re-triggers devices, so no udevadm call
 # here. Future .deb/.rpm postinst scripts must run `udevadm control --reload` and
 # `udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input
 # --subsystem-match=misc` themselves.
 
 pkgname=linflow-git
-pkgver=r0
+pkgver=r93.70d5926
 pkgrel=1
 pkgdesc="Unofficial clean-room Linux client for Logitech Flow (mouse/keyboard handoff between computers)"
 arch=(x86_64 aarch64)
@@ -18,7 +18,7 @@ url="https://github.com/logannetworking/linflow"
 license=(MPL-2.0 GPL-3.0-only)
 # linflow-gui (Slint, software/femtovg renderer via winit): fontconfig, freetype, X11/Wayland libs.
 depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr)
-makedepends=(cargo git)
+makedepends=(cargo cargo-about git)
 optdepends=(
   'plasma-workspace: KDE Plasma desktop backend (edge detection and cursor placement)'
   'ufw: firewall profile installed to /etc/ufw/applications.d/linflow'
@@ -47,6 +47,8 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release -p linflowd -p linflow-gui
+  cargo about generate --frozen -c packaging/licenses/about.toml \
+    packaging/licenses/about.hbs -o target/THIRD-PARTY-LICENSES.txt
 }
 
 check() {
@@ -74,5 +76,9 @@ package() {
   install -Dm644 dist/firewalld-linflow.xml "$pkgdir/usr/lib/firewalld/services/linflow.xml"
 
   install -Dm644 dist/config.example.toml "$pkgdir/usr/share/doc/linflow/config.example.toml"
-  install -Dm644 docs/TESTING.md "$pkgdir/usr/share/doc/linflow/TESTING.md"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/linflow/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/linflow/CHANGELOG.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 target/THIRD-PARTY-LICENSES.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
 }
