@@ -3,7 +3,10 @@
 Specification of the LAN protocol spoken by Logitech Options+ "Flow", written so an independent
 implementation can interoperate with it. This document is the **only** channel between the
 analysis side (which has studied the original software) and the implementation side (which has
-not). Target implementation license: **GPL-3.0-or-later**.
+not).
+
+**License.** This specification is licensed CC-BY-4.0; `vectors/` is CC0-1.0 (texts in
+`../LICENSES/`). Implementations may use any license.
 
 ## Clean-room rules
 
@@ -27,9 +30,9 @@ not). Target implementation license: **GPL-3.0-or-later**.
 - Logitech trademarks/branding beyond what is needed to name the interop target.
 
 **Public references.** Structures from the public thekogans libraries (GPL-3.0) and the public
-Solaar HID++ library (GPLv2-or-later) may be described and cited freely. Both licenses are
-compatible with the GPL-3.0-or-later implementation. Where the spec names them, it is for
-reference only.
+Solaar HID++ library (GPLv2-or-later) may be described and cited freely: the spec takes
+functional facts from them (values, field names, behaviour), never code, so their licenses do
+not bind an implementation. Where the spec names them, it is for reference only.
 
 **The implementation side** builds only from this directory, public standards (RFCs, NIST),
 public thekogans and Solaar source, public HID++ documentation, and black-box testing against
