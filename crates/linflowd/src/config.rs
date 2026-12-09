@@ -94,11 +94,10 @@ pub struct SessionConfig {
     pub backoff_max_ms: u64,
     /// A session lasting this long resets the backoff (§8.7).
     pub backoff_reset_ms: u64,
-    /// Accept sessions on TCP 59869 from peers in our table. Optional for a client and never
-    /// exercised against a native peer (§8.5 [OPEN]); off by default.
+    /// Accept sessions on TCP 59869 from peers in our table. Needed whenever a peer is on a
+    /// lower slot than ours: it dials us (§8.5 [INFERRED] lower channel dials).
     pub listen: bool,
-    /// Dial configured peers when their discovery arrives (§8.5 [CONFIRMED]: the only way a
-    /// client was ever connected). Turning it off is for experiments with `listen`.
+    /// Dial at all. Off only for experiments (we then wait for every peer to dial us).
     pub dial: bool,
     /// TCP port put in our Pings and listened on. The spec saw only 59869 and infers it is the
     /// sender's session port (§4.3 [INFERRED]); other values are for testing that.
@@ -115,7 +114,7 @@ impl Default for SessionConfig {
             backoff_min_ms: 2000,
             backoff_max_ms: 60_000,
             backoff_reset_ms: 60_000,
-            listen: false,
+            listen: true,
             dial: true,
             advertised_port: linflow_proto::packets::PORT_SESSION,
         }

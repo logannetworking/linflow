@@ -70,6 +70,8 @@ pub struct Core {
     pub device: DeviceIdentity,
     sessions: HashMap<String, Sess>,
     backoff: HashMap<String, Backoff>,
+    /// Peers on a lower slot that we are waiting for to dial us, since when (§8.5).
+    awaiting_dial: HashMap<String, Instant>,
     last_seen: HashMap<String, Instant>,
     last_initiate: Option<Instant>,
     /// The peer whose SettingsPacket last removed us (§8.8). For status only; never cleared,
@@ -96,6 +98,7 @@ impl Core {
             device,
             sessions: HashMap::new(),
             backoff: HashMap::new(),
+            awaiting_dial: HashMap::new(),
             last_seen: HashMap::new(),
             last_initiate: None,
             removed_by: None,
@@ -355,6 +358,18 @@ impl Core {
         if !self.cfg.session.dial {
             return out; // waiting for the peer to dial us (experiment, config session.dial)
         }
+        // §8.5 [INFERRED]: the lower channel dials. The trigger stays any discovery datagram
+        // from the peer (§8.5 [CONFIRMED: live]), not only Pings: accept liberally.
+        let we_dial = self.own_channel().is_some_and(|own| own < slot);
+        // A higher slot never dials (maintainer decision 2026-12-08); it waits to be dialed.
+        if !we_dial {
+            self.awaiting_dial.entry(host.to_owned()).or_insert_with(|| {
+                info!(peer = %host, peer_slot = slot, "peer is on a lower slot: waiting for it to dial us (§8.5)");
+                now
+            });
+            return out;
+        }
+        self.awaiting_dial.remove(host);
         self.sessions.insert(
             host.to_owned(),
             Sess {
@@ -475,6 +490,9 @@ impl Core {
         }
         if self.sessions.contains_key(host) {
             return Err("a session (or dial) with this peer is already in progress");
+        }
+        if self.awaiting_dial.remove(host).is_some() {
+            info!(peer = %host, "lower-slot peer dialed us, as §8.5 predicts");
         }
         self.sessions.insert(
             host.to_owned(),
@@ -915,6 +933,35 @@ mod tests {
         assert!(!c2.configured());
         // Add mode ends; hostB stays (now configured, normal broadcasting).
         assert!(!c.adding(now + Duration::from_secs(121)));
+    }
+
+    #[test]
+    fn sec_8_5_lower_channel_dials_higher_never_does() {
+        let mut c = core(); // we are slot 0
+        let now = Instant::now();
+        let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
+        let a = c.on_discovery(from(5), 59870, &p1, now, 100);
+        assert!(
+            a.iter().any(|x| matches!(x, Action::Dial { .. })),
+            "slot 0 < 1: we dial"
+        );
+
+        let mut c = core();
+        c.own_slot = Some(2); // now we are above the peer on slot 1
+        let a = c.on_discovery(from(5), 59870, &p1, now, 100);
+        assert!(
+            !a.iter().any(|x| matches!(x, Action::Dial { .. })),
+            "2 > 1: we wait"
+        );
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 0, 59870)));
+        let a = c.on_discovery(from(5), 59870, &b, now + Duration::from_secs(5), 100);
+        assert!(!a.iter().any(|x| matches!(x, Action::Dial { .. })));
+        let a = c.on_discovery(from(5), 59870, &b, now + Duration::from_secs(600), 100);
+        assert!(
+            !a.iter().any(|x| matches!(x, Action::Dial { .. })),
+            "never, however long"
+        );
+        assert!(c.on_incoming("hostA", now).is_ok(), "it dials us instead");
     }
 
     #[test]

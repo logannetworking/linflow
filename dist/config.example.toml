@@ -23,8 +23,8 @@
 [session]
 # heartbeat_ms = 1000
 # device_connect_delay_ms = 1000
-# dial = true      # connect to peers when their discovery arrives (§8.5)
-# listen = false   # experimental: accept peers on TCP 59869 (§8.5 [OPEN])
+# dial = true      # dial higher-slot peers (lower slot dials, §8.5); off only for experiments
+# listen = true    # accept peers on TCP 59869; a lower-slot peer dials us (§8.5)
 # advertised_port = 59869  # experimental: TCP port in our Pings and listened on (§4.3 [INFERRED])
 
 [policy]
