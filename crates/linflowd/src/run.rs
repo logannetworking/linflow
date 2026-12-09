@@ -218,6 +218,11 @@ struct Daemon {
     /// Receiver link notifications for the bound device (§7.8), and the node being watched.
     link_tx: mpsc::UnboundedSender<Connection>,
     watched_node: Option<PathBuf>,
+    /// The shared mouse's index on the watched receiver.
+    mouse_index: Option<u8>,
+    /// Probe the linked keyboard's slot at this time: another device on the receiver just
+    /// came up, maybe the keyboard (local policy).
+    kb_probe_at: Option<Instant>,
 }
 
 pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
@@ -348,6 +353,8 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         saved_cfg: cfg.clone(),
         link_tx,
         watched_node: None,
+        mouse_index: None,
+        kb_probe_at: None,
     };
     d.refresh_peer_ips();
     d.publish();
@@ -381,6 +388,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             _ = tick.tick() => {
                 let acts = d.core.on_tick(Instant::now(), unix_now());
                 d.exec(acts).await;
+                d.maybe_probe_keyboard();
                 d.flush_state();
             }
             _ = tokio::signal::ctrl_c() => break,
@@ -1108,6 +1116,7 @@ impl Daemon {
             }
         };
         self.watched_node = Some(node.to_owned());
+        self.mouse_index = Some(device_index);
         let tx = self.link_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("linflow-link".into())
@@ -1115,7 +1124,9 @@ impl Daemon {
                 let mut w = watcher;
                 loop {
                     match w.next(Duration::from_secs(3600)) {
-                        Ok(Some(c)) if c.device_index == device_index => {
+                        // Every paired device: the mouse's link drives flow state, the others
+                        // may be the linked keyboard arriving (`on_link`).
+                        Ok(Some(c)) => {
                             if tx.send(c).is_err() {
                                 return; // daemon gone
                             }
@@ -1136,6 +1147,14 @@ impl Daemon {
 
     /// The receiver reported the device's link up (it switched to us) or down (§7.8).
     fn on_link(&mut self, c: Connection) {
+        if self.mouse_index != Some(c.device_index) {
+            // Another device on the receiver, perhaps the linked keyboard arriving. Reading its
+            // slot needs it here; give it a moment to answer HID++ (live: ~0.7 s after link up).
+            if c.linked && self.keyboard_slot_needed() {
+                self.kb_probe_at = Some(Instant::now() + Duration::from_secs(1));
+            }
+            return;
+        }
         if c.linked {
             debug!("device arrived (receiver link up)");
             // Arrival by any route: the reconnect may have reset our slot's name
@@ -1143,6 +1162,39 @@ impl Daemon {
             self.slot_check_due = true;
         } else {
             self.flow.on_device_left();
+        }
+    }
+
+    /// Keyboard link is on and our slot on the linked keyboard is unknown, or missing from the
+    /// arrangement (a peer reset it): the other computers can't send the keyboard here.
+    fn keyboard_slot_needed(&self) -> bool {
+        let Some(a) = self.core.state.arrangement() else {
+            return false;
+        };
+        if !a.keyboard_link() || !self.core.cfg.policy.assert_keyboard_channel {
+            return false;
+        }
+        let known = self
+            .core
+            .state
+            .own_keyboard
+            .is_some_and(|k| k.devid == a.keyboard_id && k.serial == a.keyboard_serial);
+        let listed = matches!(
+            a.locate(&self.core.host_id),
+            linflow_proto::arrangement::Located::At(i)
+                if a.slots.get(i).is_some_and(|s| s.keyboard_channel().is_some())
+        );
+        !(known && listed)
+    }
+
+    /// Run a pending keyboard probe (see `on_link`).
+    fn maybe_probe_keyboard(&mut self) {
+        if self.kb_probe_at.is_some_and(|t| Instant::now() >= t) && !self.maint_running {
+            self.kb_probe_at = None;
+            if self.keyboard_slot_needed() {
+                debug!("receiver device arrived; probing the linked keyboard's slot");
+                self.start_maintenance(false, false, true);
+            }
         }
     }
 

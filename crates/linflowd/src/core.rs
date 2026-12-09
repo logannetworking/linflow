@@ -179,19 +179,20 @@ impl Core {
     }
 
     /// Slot read from the linked keyboard `kb` while it is on this host. If it changed, persist
-    /// it and push a corrected arrangement now to every peer we are listed with.
+    /// it. Whenever the arrangement doesn't carry it (changed, or a peer reset it), push a
+    /// corrected arrangement now to every peer we are listed with.
     pub fn set_own_keyboard_slot(&mut self, kb: DeviceIdentity, slot: u8) -> Vec<Action> {
         let rec = KeyboardSlot {
             devid: kb.devid,
             serial: kb.serial,
             slot,
         };
-        if self.state.own_keyboard == Some(rec) {
-            return vec![];
+        let mut out = vec![];
+        if self.state.own_keyboard != Some(rec) {
+            info!(slot, "own keyboard slot learned");
+            self.state.own_keyboard = Some(rec);
+            out.push(Action::Persist);
         }
-        info!(slot, "own keyboard slot learned");
-        self.state.own_keyboard = Some(rec);
-        let mut out = vec![Action::Persist];
         let (Some(own), Some(a)) = (self.own_channel(), self.state.arrangement()) else {
             return out;
         };
@@ -1400,6 +1401,16 @@ mod tests {
         assert_eq!(c.state.own_keyboard.map(|k| k.slot), Some(0));
         // Same value again: nothing.
         assert!(c.set_own_keyboard_slot(kb, 0).is_empty());
+        // A peer resets our keyboard slot (live 2026-12-09): the same value is pushed again
+        // the next time the keyboard is read here, without a new session.
+        let mut reset = c.state.arrangement().unwrap();
+        reset.slots[0].keyboard_channel = u32::MAX;
+        c.state.set_arrangement(&reset);
+        assert!(
+            c.set_own_keyboard_slot(kb, 0)
+                .iter()
+                .any(|x| matches!(x, Action::PushSettings { .. }))
+        );
         // A different keyboard in the arrangement: our old slot is not reported.
         let mut other = present.clone();
         other.keyboard_id ^= 1;
