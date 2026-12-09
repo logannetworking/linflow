@@ -12,6 +12,7 @@ use evdev::{AttributeSet, EventSummary, EventType, InputEvent, KeyCode, Relative
 use linflow_proto::packets::Edge;
 use tokio::sync::{Notify, mpsc};
 use tracing::{debug, info, warn};
+use zbus::message::Header;
 
 use super::DesktopEvent;
 use super::geometry::{Rect, Screens};
@@ -55,11 +56,52 @@ struct Shared {
 struct Svc {
     shared: Arc<Mutex<Shared>>,
     cursor_moved: Arc<Notify>,
+    /// KWin's unique bus name, as last looked up (review L5).
+    kwin: Mutex<Option<String>>,
+}
+
+impl Svc {
+    /// Whether a call came from KWin (our script runs inside it). Any other process on the
+    /// session bus could otherwise fake cursor positions and trigger a flow-out (review
+    /// 2026-12-08 L5; local policy). The owner is looked up again if it changed (KWin restart).
+    async fn sent_by_kwin(&self, hdr: &Header<'_>, conn: &zbus::Connection) -> bool {
+        let Some(sender) = hdr.sender().map(|s| s.as_str().to_owned()) else {
+            return false;
+        };
+        if self.kwin.lock().ok().and_then(|k| k.clone()).as_deref() == Some(sender.as_str()) {
+            return true;
+        }
+        let owner = async {
+            let proxy = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+            let name = zbus::names::BusName::try_from("org.kde.KWin").ok()?;
+            proxy.get_name_owner(name).await.ok()
+        }
+        .await;
+        let Some(owner) = owner.map(|o| o.as_str().to_owned()) else {
+            return false;
+        };
+        let ok = owner == sender;
+        if let Ok(mut k) = self.kwin.lock() {
+            *k = Some(owner);
+        }
+        if !ok {
+            debug!(%sender, "desktop callback from a process other than KWin; ignored");
+        }
+        ok
+    }
 }
 
 #[zbus::interface(name = "org.linflow.Daemon")]
 impl Svc {
-    fn cursor(&self, pos: String) {
+    async fn cursor(
+        &self,
+        pos: String,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) {
+        if !self.sent_by_kwin(&hdr, conn).await {
+            return;
+        }
         let mut it = pos.split(',').filter_map(|v| v.trim().parse::<f64>().ok());
         if let (Some(x), Some(y)) = (it.next(), it.next()) {
             if let Ok(mut s) = self.shared.lock() {
@@ -70,7 +112,15 @@ impl Svc {
         }
     }
 
-    fn screens(&self, spec: String) {
+    async fn screens(
+        &self,
+        spec: String,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) {
+        if !self.sent_by_kwin(&hdr, conn).await {
+            return;
+        }
         let rects: Vec<Rect> = spec
             .split(';')
             .filter_map(|r| {
@@ -121,6 +171,7 @@ impl Kde {
                 Svc {
                     shared: shared.clone(),
                     cursor_moved: moved.clone(),
+                    kwin: Mutex::new(None),
                 },
             )?
             .build()
