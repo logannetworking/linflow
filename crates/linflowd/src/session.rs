@@ -2,8 +2,9 @@
 //! One session, dialed (initiator) or accepted (responder), spec ch. 3, §5.7. A single task owns the `Session`, so
 //! sequence numbers are assigned and sent atomically (§2.3).
 
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, anyhow, bail};
@@ -21,7 +22,7 @@ use linflow_proto::session::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::time::{Instant, interval_at, timeout};
 use tracing::{debug, info, warn};
 
@@ -187,6 +188,8 @@ pub async fn listen(
         .await
         .with_context(|| format!("binding TCP {port}"))?;
     info!(port, "listening for incoming sessions (§8.5)");
+    let slots = Arc::new(Semaphore::new(MAX_HANDSHAKES));
+    let per_ip: PerIp = Arc::default();
     tokio::spawn(async move {
         loop {
             let (sock, from) = match l.accept().await {
@@ -200,22 +203,92 @@ pub async fn listen(
             let SocketAddr::V4(from) = from else {
                 continue;
             };
-            info!(%from, "incoming TCP connection");
+            // Caps (review 2026-12-08 M3): excess connections are closed at once.
+            let Some(slot) = Slot::take(&slots, &per_ip, *from.ip()) else {
+                debug!(%from, "incoming connection refused: too many handshakes in flight");
+                continue;
+            };
+            debug!(%from, "incoming TCP connection");
             let key = key.clone();
             let own = own_host_id.clone();
             let incoming = incoming.clone();
             tokio::spawn(async move {
+                let _slot = slot;
                 let step = Duration::from_millis(hello_timeout_ms);
                 match accept(sock, from, &key, &own, step).await {
                     Ok(inc) => {
                         let _ = incoming.send(inc);
                     }
-                    Err(e) => info!(%from, "incoming connection dropped: {e:#}"),
+                    // Nothing under our device key: anyone on the LAN can cause this.
+                    Err(Dropped::Stranger(e)) => {
+                        debug!(%from, "incoming connection dropped: {e:#}")
+                    }
+                    Err(Dropped::Peer(e)) => info!(%from, "incoming connection dropped: {e:#}"),
                 }
             });
         }
     });
     Ok(())
+}
+
+/// Local policy (review 2026-12-08 M3): handshakes in flight, in total and per source address.
+const MAX_HANDSHAKES: usize = 16;
+const MAX_HANDSHAKES_PER_IP: u8 = 2;
+/// Local policy (M3): the ClientHello is the first frame and small, so it gets a short deadline.
+const CLIENT_HELLO_DEADLINE: Duration = Duration::from_secs(3);
+
+type PerIp = Arc<Mutex<HashMap<Ipv4Addr, u8>>>;
+
+/// One in-flight handshake: a global permit plus a per-address count, released on drop.
+struct Slot {
+    _permit: OwnedSemaphorePermit,
+    ip: Ipv4Addr,
+    per_ip: PerIp,
+}
+
+impl Slot {
+    fn take(slots: &Arc<Semaphore>, per_ip: &PerIp, ip: Ipv4Addr) -> Option<Self> {
+        let permit = slots.clone().try_acquire_owned().ok()?;
+        let mut m = per_ip.lock().unwrap_or_else(|p| p.into_inner());
+        let n = m.entry(ip).or_insert(0);
+        if *n >= MAX_HANDSHAKES_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(Self {
+            _permit: permit,
+            ip,
+            per_ip: per_ip.clone(),
+        })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut m = self.per_ip.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = m.get_mut(&self.ip) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.ip);
+            }
+        }
+    }
+}
+
+/// Why `accept` closed a connection.
+enum Dropped {
+    /// Before anything decrypted under our device key.
+    Stranger(anyhow::Error),
+    /// After a frame under our device key: a peer of this mouse (or a replay of one).
+    Peer(anyhow::Error),
+}
+
+impl std::fmt::Display for Dropped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stranger(e) | Self::Peer(e) => write!(f, "{e:#}"),
+        }
+    }
 }
 
 /// Responder side of §3.2, up to and including the first session-key frame.
@@ -225,19 +298,39 @@ async fn accept(
     key: &DeviceKey,
     own_host_id: &str,
     step: Duration,
-) -> anyhow::Result<Incoming> {
-    tune(&sock)?;
-    let mut rng = OsEntropy;
+) -> Result<Incoming, Dropped> {
     let mut dec = StreamDecoder::new();
-
     // 1: ClientHello under the device key.
-    let frame = timeout(step, read_frame(&mut sock, &mut dec))
+    let payload = async {
+        tune(&sock)?;
+        let frame = timeout(
+            step.min(CLIENT_HELLO_DEADLINE),
+            read_frame(&mut sock, &mut dec),
+        )
         .await
         .context("no ClientHello within timeout (§3.6)")??;
-    let payload =
-        ps::open_device_frame(key, &frame).context("first frame (not our device key?)")?;
-    let hello = ClientHello::from_bytes(&payload).map_err(|e| {
-        let what = linflow_proto::message::Envelope::parse(&payload)
+        ps::open_device_frame(key, &frame).context("first frame (not our device key?)")
+    }
+    .await
+    .map_err(Dropped::Stranger)?;
+    accept_rest(sock, dec, from, key, own_host_id, step, &payload)
+        .await
+        .map_err(Dropped::Peer)
+}
+
+/// `accept` after the first frame decrypted under our device key.
+async fn accept_rest(
+    mut sock: TcpStream,
+    mut dec: StreamDecoder,
+    from: SocketAddrV4,
+    key: &DeviceKey,
+    own_host_id: &str,
+    step: Duration,
+    payload: &[u8],
+) -> anyhow::Result<Incoming> {
+    let mut rng = OsEntropy;
+    let hello = ClientHello::from_bytes(payload).map_err(|e| {
+        let what = linflow_proto::message::Envelope::parse(payload)
             .map(|env| format!("{} v{}", env.type_name, env.version))
             .unwrap_or_else(|_| "unparseable".into());
         anyhow!(
@@ -425,7 +518,9 @@ mod tests {
             let (sock, SocketAddr::V4(from)) = l.accept().await.unwrap() else {
                 unreachable!()
             };
-            accept(sock, from, key, "hostB", Duration::from_secs(2)).await
+            accept(sock, from, key, "hostB", Duration::from_secs(2))
+                .await
+                .map_err(|e| anyhow!("{e}"))
         };
         let (res, (_keep_open, sent)) = tokio::join!(server, client);
         (res, sent)
@@ -494,5 +589,24 @@ mod tests {
         let (res, _s) = tokio::join!(server, attacker);
         let err = format!("{:#}", res.err().expect("must be rejected"));
         assert!(err.contains("no session frame after Promote"), "{err}");
+    }
+    /// Review 2026-12-08 M3: in-flight handshakes are capped per source and in total, and a
+    /// finished handshake frees its slot.
+    #[test]
+    fn review_m3_handshake_slots_are_capped() {
+        let slots = Arc::new(Semaphore::new(MAX_HANDSHAKES));
+        let per_ip: PerIp = Arc::default();
+        let a = Ipv4Addr::new(192, 0, 2, 1);
+        let held: Vec<Slot> = (0..MAX_HANDSHAKES_PER_IP)
+            .map(|_| Slot::take(&slots, &per_ip, a).unwrap())
+            .collect();
+        assert!(Slot::take(&slots, &per_ip, a).is_none(), "per-address cap");
+        drop(held);
+        assert!(Slot::take(&slots, &per_ip, a).is_some(), "slots come back");
+        let many: Vec<Slot> = (0..MAX_HANDSHAKES)
+            .map(|i| Slot::take(&slots, &per_ip, Ipv4Addr::new(10, 0, 0, i as u8)).unwrap())
+            .collect();
+        assert!(Slot::take(&slots, &per_ip, a).is_none(), "global cap");
+        assert_eq!(many.len(), MAX_HANDSHAKES);
     }
 }
