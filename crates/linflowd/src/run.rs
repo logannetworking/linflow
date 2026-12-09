@@ -220,6 +220,11 @@ struct Daemon {
     listening: bool,
     /// Set by the control interface's Restart(): leave the loop and start again.
     restart_requested: bool,
+    /// `state` changed since the last save (review 2026-12-08 M1: saves are coalesced).
+    dirty: bool,
+    last_save: Instant,
+    /// The newest snapshot for the background writer.
+    saver: tokio::sync::watch::Sender<Option<State>>,
     /// Where settings changes are written (docs/GUI.md §4), and what was last written there.
     /// Differs from `core.cfg` in restart-only keys until the next start.
     cfg_path: PathBuf,
@@ -317,6 +322,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     let (sess_tx, mut sess_rx) = mpsc::unbounded_channel();
     let (hello_tx, mut hello_rx) = mpsc::unbounded_channel::<session::Incoming>();
     let (link_tx, mut link_rx) = mpsc::unbounded_channel::<Connection>();
+    let (saver, writer) = spawn_state_writer(state_path.clone());
     let mut d = Daemon {
         flow: Flow::new(cfg.flow.clone(), cfg.policy.clone()),
         core,
@@ -336,6 +342,9 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         rng: OsEntropy,
         kc_path,
         state_path: state_path.clone(),
+        dirty: false,
+        last_save: Instant::now(),
+        saver,
         status_tx,
         peer_errors: BTreeMap::new(),
         other_device: BTreeMap::new(),
@@ -380,6 +389,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
             _ = tick.tick() => {
                 let acts = d.core.on_tick(Instant::now(), unix_now());
                 d.exec(acts).await;
+                d.flush_state();
             }
             _ = tokio::signal::ctrl_c() => break,
             _ = sigterm.recv() => break,
@@ -396,6 +406,9 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
     if let Some(k) = &d.desktop {
         k.stop().await;
     }
+    // Let the writer finish before the final, synchronous save, so it cannot overwrite it.
+    drop(d.saver);
+    let _ = writer.await;
     d.core.state.save(&state_path)?;
     if !d.restart_requested {
         return Ok(Exit::Stop);
@@ -464,6 +477,34 @@ pub fn reexec() -> anyhow::Error {
         .args(std::env::args_os().skip(1))
         .exec();
     anyhow::anyhow!("restarting {}: {err}", exe.display())
+}
+
+/// Local policy (review 2026-12-08 M1): save `state.json` at most this often.
+const SAVE_EVERY: Duration = Duration::from_secs(5);
+
+/// One background task writes state snapshots in order, off the async loop. Ends when the
+/// sender is dropped.
+fn spawn_state_writer(
+    path: PathBuf,
+) -> (
+    tokio::sync::watch::Sender<Option<State>>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (tx, mut rx) = tokio::sync::watch::channel::<Option<State>>(None);
+    let h = tokio::spawn(async move {
+        while rx.changed().await.is_ok() {
+            let Some(s) = rx.borrow_and_update().clone() else {
+                continue;
+            };
+            let p = path.clone();
+            match tokio::task::spawn_blocking(move || s.save(&p)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => warn!("saving state: {e:#}"),
+                Err(e) => warn!("saving state: {e}"),
+            }
+        }
+    });
+    (tx, h)
 }
 
 /// Device selection (§7.3) when no cached key applies. Never guess: a different Flow device on
@@ -580,9 +621,7 @@ impl Daemon {
                 }
                 Action::ArrangementChanged => self.log_edges(),
                 Action::Persist => {
-                    if let Err(e) = self.core.state.save(&State::path()) {
-                        warn!("saving state: {e:#}");
-                    }
+                    self.dirty = true;
                     self.refresh_peer_ips();
                 }
             }
@@ -630,7 +669,7 @@ impl Daemon {
     fn on_incoming(&mut self, h: session::Incoming) {
         let host = h.peer_host_id.clone();
         let from = h.from;
-        if let Err(why) = self.core.on_incoming(&host, Instant::now()) {
+        if let Err(why) = self.core.on_incoming(&host, *from.ip(), Instant::now()) {
             info!(peer = %host, %from, "incoming session refused: {why}");
             return; // dropping the socket closes it (§3.6)
         }
@@ -723,7 +762,8 @@ impl Daemon {
         match ev {
             SessEvent::Up { peer_host_id } => {
                 self.peer_errors.remove(host);
-                self.core.on_session_up(host, &peer_host_id);
+                let acts = self.core.on_session_up(host, &peer_host_id);
+                self.exec(acts).await;
             }
             SessEvent::Down(reason) => {
                 info!(peer = %host, %reason, "session ended");
@@ -1050,6 +1090,15 @@ impl Daemon {
             self.slot_check_due = true;
         } else {
             self.flow.on_device_left();
+        }
+    }
+
+    /// Hand a snapshot to the writer if state changed and the last save is old enough (M1).
+    fn flush_state(&mut self) {
+        if self.dirty && self.last_save.elapsed() >= SAVE_EVERY {
+            self.dirty = false;
+            self.last_save = Instant::now();
+            let _ = self.saver.send(Some(self.core.state.clone()));
         }
     }
 

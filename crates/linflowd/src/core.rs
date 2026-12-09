@@ -45,6 +45,8 @@ pub enum Action {
 #[derive(Debug, Clone, Default)]
 struct Sess {
     started: Option<Instant>,
+    /// The address dialed, or the one the peer dialed us from.
+    addr: Option<Ipv4Addr>,
     established: bool,
     device_connected: bool,
     settings_seen: u32,
@@ -69,7 +71,13 @@ pub struct Core {
     pub own_slot: Option<u8>,
     pub device: DeviceIdentity,
     sessions: HashMap<String, Sess>,
-    backoff: HashMap<String, Backoff>,
+    /// Redial backoff per (peer, address), so a failed dial to an address seen only in
+    /// discovery does not delay the verified one (review 2026-12-08 M1; local policy).
+    backoff: HashMap<(String, Ipv4Addr), Backoff>,
+    /// Latest discovery source address per peer. Only a hint: discovery can be replayed with
+    /// a spoofed source, so it is never persisted; `PeerRecord::last_ip` holds the address
+    /// of the last established session (review 2026-12-08 M1).
+    hint_ip: HashMap<String, Ipv4Addr>,
     /// Peers on a lower slot that we are waiting for to dial us, since when (§8.5).
     awaiting_dial: HashMap<String, Instant>,
     last_seen: HashMap<String, Instant>,
@@ -98,6 +106,7 @@ impl Core {
             device,
             sessions: HashMap::new(),
             backoff: HashMap::new(),
+            hint_ip: HashMap::new(),
             awaiting_dial: HashMap::new(),
             last_seen: HashMap::new(),
             last_initiate: None,
@@ -314,7 +323,7 @@ impl Core {
                 devid: p.device.devid,
                 serial: p.device.serial,
                 slot: p.channel,
-                last_ip: Some(ip.to_string()),
+                last_ip: None, // set when a session comes up (M1)
                 provisional: true,
                 provisional_since: unix,
                 provisional_sessions: 0,
@@ -343,18 +352,23 @@ impl Core {
         };
         let mut out = vec![];
         self.last_seen.insert(host.to_owned(), now);
-        let ip_s = ip.to_string();
-        if peer.last_ip.as_deref() != Some(ip_s.as_str()) || peer.slot != slot {
-            peer.last_ip = Some(ip_s);
+        self.hint_ip.insert(host.to_owned(), ip);
+        if peer.slot != slot {
             peer.slot = slot;
             out.push(Action::Persist);
         }
+        let verified: Option<Ipv4Addr> = peer.last_ip.as_deref().and_then(|s| s.parse().ok());
         if self.sessions.contains_key(host) {
             return out; // one session (or dial) per peer
         }
-        if self.backoff.get(host).is_some_and(|b| now < b.not_before) {
+        // The verified address first, then the one this datagram came from (M1).
+        let Some(addr) = verified.into_iter().chain(std::iter::once(ip)).find(|a| {
+            self.backoff
+                .get(&(host.to_owned(), *a))
+                .is_none_or(|b| now >= b.not_before)
+        }) else {
             return out;
-        }
+        };
         if !self.cfg.session.dial {
             return out; // waiting for the peer to dial us (experiment, config session.dial)
         }
@@ -374,12 +388,13 @@ impl Core {
             host.to_owned(),
             Sess {
                 started: Some(now),
+                addr: Some(addr),
                 ..Default::default()
             },
         );
         out.push(Action::Dial {
             host: host.to_owned(),
-            addr: ip,
+            addr,
         });
         out
     }
@@ -420,11 +435,17 @@ impl Core {
             port: PORT_DISCOVERY_BROADCAST,
             payload: payload.clone(),
         });
+        // Verified address, or the discovery hint for a peer never connected (M1).
         let mut targets: Vec<Ipv4Addr> = self
             .state
             .peers
-            .values()
-            .filter_map(|p| p.last_ip.as_deref()?.parse().ok())
+            .iter()
+            .filter_map(|(h, p)| {
+                p.last_ip
+                    .as_deref()
+                    .and_then(|s| s.parse().ok())
+                    .or_else(|| self.hint_ip.get(h).copied())
+            })
             .collect();
         targets.extend(self.cfg.network.unicast_targets.iter().copied());
         targets.sort();
@@ -440,7 +461,8 @@ impl Core {
 
     fn forget_peer(&mut self, host: &str) -> Vec<Action> {
         self.state.peers.remove(host);
-        self.backoff.remove(host);
+        self.backoff.retain(|(h, _), _| h != host);
+        self.hint_ip.remove(host);
         let mut out = vec![Action::Persist];
         if self.sessions.contains_key(host) {
             out.push(Action::Close {
@@ -467,7 +489,12 @@ impl Core {
 
     /// A peer dialed us and sent a valid ClientHello. Accept only peers in our table
     /// (§8.5 [INFERRED: recommendation]) and keep one session per peer (§8.5 [INFERRED]).
-    pub fn on_incoming(&mut self, host: &str, now: Instant) -> Result<(), &'static str> {
+    pub fn on_incoming(
+        &mut self,
+        host: &str,
+        from: Ipv4Addr,
+        now: Instant,
+    ) -> Result<(), &'static str> {
         if !self.state.peers.contains_key(host) && !self.adding(now) {
             return Err("host is not in our peer table");
         }
@@ -481,18 +508,32 @@ impl Core {
             host.to_owned(),
             Sess {
                 started: Some(now),
+                addr: Some(from),
                 ..Default::default()
             },
         );
         Ok(())
     }
 
-    pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) {
+    /// A session completed its handshake: its address becomes the peer's verified address
+    /// (review 2026-12-08 M1).
+    pub fn on_session_up(&mut self, host: &str, peer_host_id: &str) -> Vec<Action> {
         if peer_host_id != host {
             warn!(%host, %peer_host_id, "ServerHello host_id differs from discovery host_id");
         }
-        if let Some(s) = self.sessions.get_mut(host) {
-            s.established = true;
+        let Some(s) = self.sessions.get_mut(host) else {
+            return vec![];
+        };
+        s.established = true;
+        let Some(addr) = s.addr.map(|a| a.to_string()) else {
+            return vec![];
+        };
+        match self.state.peers.get_mut(host) {
+            Some(p) if p.last_ip.as_deref() != Some(addr.as_str()) => {
+                p.last_ip = Some(addr);
+                vec![Action::Persist]
+            }
+            _ => vec![],
         }
     }
 
@@ -513,21 +554,24 @@ impl Core {
         let min = Duration::from_millis(self.cfg.session.backoff_min_ms);
         let max = Duration::from_millis(self.cfg.session.backoff_max_ms);
         let reset = Duration::from_millis(self.cfg.session.backoff_reset_ms);
-        let delay = if lasted >= reset {
-            min
-        } else {
-            self.backoff
-                .get(host)
-                .map(|b| (b.delay * 2).min(max))
-                .unwrap_or(min)
-        };
-        self.backoff.insert(
-            host.to_owned(),
-            Backoff {
-                delay,
-                not_before: now + delay,
-            },
-        );
+        if let Some(addr) = sess.as_ref().and_then(|s| s.addr) {
+            let k = (host.to_owned(), addr);
+            let delay = if lasted >= reset {
+                min
+            } else {
+                self.backoff
+                    .get(&k)
+                    .map(|b| (b.delay * 2).min(max))
+                    .unwrap_or(min)
+            };
+            self.backoff.insert(
+                k,
+                Backoff {
+                    delay,
+                    not_before: now + delay,
+                },
+            );
+        }
         if let Some(p) = self.state.peers.get_mut(host) {
             if p.provisional && sess.is_some_and(|s| s.established) {
                 p.provisional_sessions += 1;
@@ -869,15 +913,21 @@ mod tests {
         let mut c = core();
         c.cfg.session.dial = false;
         let now = Instant::now();
-        assert!(c.on_incoming("hostA", now).is_err(), "unknown host refused");
+        assert!(
+            c.on_incoming("hostA", OWNER_IP, now).is_err(),
+            "unknown host refused"
+        );
         // Added by a flag-1 Ping, but dial = false: no Dial action.
         let p1 = DiscoveryPacket::Ping(Ping(ann("hostA", 1, 1, PORT_SESSION)));
         let a = c.on_discovery(from(5), 59870, &p1, now, 100);
         assert!(!a.iter().any(|x| matches!(x, Action::Dial { .. })));
-        assert!(c.on_incoming("hostA", now).is_ok());
-        assert!(c.on_incoming("hostA", now).is_err(), "one session per peer");
+        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
+        assert!(
+            c.on_incoming("hostA", OWNER_IP, now).is_err(),
+            "one session per peer"
+        );
         c.on_session_down("hostA", now);
-        assert!(c.on_incoming("hostA", now).is_ok());
+        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
     }
 
     #[test]
@@ -885,7 +935,7 @@ mod tests {
         let mut c = core();
         let now = Instant::now();
         assert!(c.on_tick(now, 0).is_empty(), "unconfigured: silent");
-        assert!(c.on_incoming("hostA", now).is_err());
+        assert!(c.on_incoming("hostA", OWNER_IP, now).is_err());
         c.start_add(now, 120);
         let t = c.on_tick(now, 0);
         let want = InitiateDiscovery {
@@ -898,7 +948,7 @@ mod tests {
             port: PORT_DISCOVERY_BROADCAST,
             payload: want
         }));
-        assert!(c.on_incoming("hostA", now).is_ok());
+        assert!(c.on_incoming("hostA", OWNER_IP, now).is_ok());
         c.on_session_down("hostA", now);
         // A flag-1 Beacon answering us adds its sender and dials it.
         let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
@@ -944,7 +994,10 @@ mod tests {
             !a.iter().any(|x| matches!(x, Action::Dial { .. })),
             "never, however long"
         );
-        assert!(c.on_incoming("hostA", now).is_ok(), "it dials us instead");
+        assert!(
+            c.on_incoming("hostA", OWNER_IP, now).is_ok(),
+            "it dials us instead"
+        );
     }
 
     #[test]
@@ -1019,6 +1072,64 @@ mod tests {
         );
         assert_eq!(c.state.arrangement().unwrap().ctrl_required(), !was);
         assert!(c.set_ctrl_required(!was).is_err());
+    }
+
+    /// Review 2026-12-08 M1: a spoofed discovery source is only a hint. It is never persisted,
+    /// the verified address is dialed first, and a failing hint does not delay the verified one.
+    #[test]
+    fn review_m1_spoofed_source_is_a_hint_not_state() {
+        let (mut c, now) = added_and_connected();
+        assert_eq!(
+            c.state.peers["hostA"].last_ip.as_deref(),
+            Some("192.0.2.10")
+        );
+        c.on_session_down("hostA", now + Duration::from_secs(600)); // long session: min backoff
+        let spoof_ip = Ipv4Addr::new(192, 0, 2, 66);
+        let spoof = SocketAddrV4::new(spoof_ip, 5);
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 0, 59870)));
+        let dial = |a: &[Action]| {
+            a.iter().find_map(|x| match x {
+                Action::Dial { addr, .. } => Some(*addr),
+                _ => None,
+            })
+        };
+        let s = |secs: u64| now + Duration::from_secs(600 + secs);
+
+        let a = c.on_discovery(spoof, 59870, &b, s(10), 0);
+        assert_eq!(dial(&a), Some(OWNER_IP), "verified address first");
+        assert!(
+            !a.contains(&Action::Persist),
+            "a discovery address is not persisted"
+        );
+        assert_eq!(
+            c.state.peers["hostA"].last_ip.as_deref(),
+            Some("192.0.2.10")
+        );
+
+        // The verified address fails: the hint is tried next (the peer may have moved).
+        c.on_session_down("hostA", s(20));
+        assert_eq!(
+            dial(&c.on_discovery(spoof, 59870, &b, s(21), 0)),
+            Some(spoof_ip)
+        );
+        // The hint fails too; it does not delay the verified address once its backoff is over.
+        c.on_session_down("hostA", s(31));
+        assert_eq!(
+            dial(&c.on_discovery(spoof, 59870, &b, s(32), 0)),
+            Some(OWNER_IP)
+        );
+
+        // A session that actually comes up on the new address makes it the verified one.
+        c.on_session_down("hostA", s(42));
+        assert_eq!(
+            dial(&c.on_discovery(spoof, 59870, &b, s(43), 0)),
+            Some(spoof_ip)
+        );
+        assert_eq!(c.on_session_up("hostA", "hostA"), vec![Action::Persist]);
+        assert_eq!(
+            c.state.peers["hostA"].last_ip.as_deref(),
+            Some("192.0.2.66")
+        );
     }
 
     #[test]
