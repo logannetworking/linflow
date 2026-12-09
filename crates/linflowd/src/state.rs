@@ -13,6 +13,18 @@ use linflow_proto::arrangement::Arrangement;
 use linflow_proto::device_key::DeviceIdentity;
 use serde::{Deserialize, Serialize};
 
+/// state.json format version, written as the top-level `"schema"` key. Bump it and add a step
+/// to `migrate` whenever a change needs more than `#[serde(default)]` (local policy).
+/// 0: files written before versioning (up to r79).
+pub const SCHEMA: u64 = 1;
+const SCHEMA_KEY: &str = "schema";
+
+/// Upgrade `v` in place from schema `from` to `from + 1`.
+/// 0 -> 1 only adds the version key, so there is no step yet; add `if from == 1 { ... }` etc.
+fn migrate(from: u64, v: &mut serde_json::Value) {
+    let _ = (from, v);
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     /// Own host id, frozen on first run (§8.9).
@@ -91,12 +103,40 @@ impl State {
 
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         match fs::read_to_string(path) {
-            Ok(s) => {
-                serde_json::from_str(&s).with_context(|| format!("parsing {}", path.display()))
-            }
+            Ok(s) => Self::from_json(&s).with_context(|| format!("parsing {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
+    }
+
+    /// Parse, refusing files from a newer linflow (saving them would drop fields this version
+    /// does not know) and migrating older ones step by step (local policy).
+    fn from_json(s: &str) -> anyhow::Result<Self> {
+        let mut v: serde_json::Value = serde_json::from_str(s)?;
+        let schema = match v.get(SCHEMA_KEY) {
+            None => 0,
+            Some(n) => n
+                .as_u64()
+                .context("\"schema\" is not a non-negative integer")?,
+        };
+        if schema > SCHEMA {
+            anyhow::bail!(
+                "state schema {schema} is newer than this linflow understands ({SCHEMA}); \
+                 upgrade linflow or move the file aside"
+            );
+        }
+        for from in schema..SCHEMA {
+            migrate(from, &mut v);
+        }
+        Ok(serde_json::from_value(v)?)
+    }
+
+    fn to_json(&self) -> anyhow::Result<String> {
+        let mut v = serde_json::to_value(self)?;
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert(SCHEMA_KEY.into(), SCHEMA.into());
+        }
+        Ok(serde_json::to_string_pretty(&v)?)
     }
 
     /// Atomic write: tmp file (0600) + fsync + rename.
@@ -112,7 +152,7 @@ impl State {
                 .truncate(true)
                 .mode(0o600)
                 .open(&tmp)?;
-            f.write_all(serde_json::to_string_pretty(self)?.as_bytes())?;
+            f.write_all(self.to_json()?.as_bytes())?;
             f.sync_all()?;
         }
         fs::rename(&tmp, path)?;
@@ -138,6 +178,28 @@ impl State {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn schema_written_and_unversioned_file_still_loads() {
+        let s = State {
+            host_id: Some("hostL".into()),
+            ..Default::default()
+        };
+        let json = s.to_json().unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["schema"], SCHEMA);
+        assert_eq!(State::from_json(&json).unwrap(), s);
+        // A pre-versioning file (schema 0) migrates.
+        let legacy = r#"{"host_id":"hostL","own_slot":null,"device":null,"peers":{}}"#;
+        assert_eq!(State::from_json(legacy).unwrap(), s);
+    }
+
+    #[test]
+    fn newer_schema_is_refused() {
+        let newer = format!(r#"{{"schema":{},"peers":{{}}}}"#, SCHEMA + 1);
+        let e = State::from_json(&newer).unwrap_err();
+        assert!(format!("{e:#}").contains("newer"));
+    }
 
     #[test]
     fn save_load_round_trip_with_0600() {
