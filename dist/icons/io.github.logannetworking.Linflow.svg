@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- linflow app icon: two screens, the pointer flowing from one to the other. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+  <!-- left screen (where the pointer came from) -->
+  <rect x="8" y="17" width="20" height="15" rx="2.5" fill="none" stroke="#dbeafe" stroke-width="3" opacity="0.75"/>
+  <rect x="15" y="34" width="6" height="3" rx="1" fill="#dbeafe" opacity="0.75"/>
+  <!-- right screen (where it is now) -->
+  <rect x="36" y="17" width="20" height="15" rx="2.5" fill="none" stroke="#ffffff" stroke-width="3"/>
+  <rect x="43" y="34" width="6" height="3" rx="1" fill="#ffffff"/>
+  <!-- flow path -->
+  <path d="M18 46 C 24 54, 36 54, 41 45" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 5.5"/>
+  <!-- pointer -->
+  <path d="M40 38 L40 54 L44 50 L47 56.5 L50 55 L47 48.8 L52.5 48.5 Z" fill="#ffffff" stroke="#1e3a8a" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

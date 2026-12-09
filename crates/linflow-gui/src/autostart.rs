@@ -67,7 +67,7 @@ fn entry(exe: &Path) -> anyhow::Result<String> {
          Name=linflow\n\
          Comment=Flow-compatible mouse handoff (tray icon)\n\
          Exec={exec} --tray\n\
-         Icon=input-mouse\n\
+         Icon=io.github.logannetworking.Linflow\n\
          X-GNOME-Autostart-enabled=true\n\
          NoDisplay=true\n"
     ))

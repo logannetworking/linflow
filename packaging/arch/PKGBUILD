@@ -61,6 +61,8 @@ package() {
   install -Dm755 target/release/linflow-gui "$pkgdir/usr/bin/linflow-gui"
   install -Dm644 dist/io.github.logannetworking.Linflow.desktop \
     "$pkgdir/usr/share/applications/io.github.logannetworking.Linflow.desktop"
+  install -Dm644 dist/icons/io.github.logannetworking.Linflow.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.logannetworking.Linflow.svg"
 
   install -Dm644 dist/linflowd.service "$pkgdir/usr/lib/systemd/user/linflowd.service"
   sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/linflowd run|' \

@@ -175,6 +175,11 @@ fn main() -> anyhow::Result<()> {
     let tray_only = std::env::args().skip(1).any(|a| a == "--tray");
 
     let window = MainWindow::new()?;
+    // Wayland compositors find the window's icon and name through the app id, which must
+    // match the .desktop file's name (dist/io.github.logannetworking.Linflow.desktop).
+    if let Err(e) = slint::set_xdg_app_id(linflow_ipc::BUS_NAME) {
+        warn!("could not set the window's app id: {e}");
+    }
     apply(&window, &View::from_status(None));
     let prefs = Rc::new(std::cell::RefCell::new(Prefs::load()));
     let apply_zoom = |w: &MainWindow, percent: u16| {
@@ -240,6 +245,13 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => warn!("autostart: {e:#}"),
             }
         }
+    }
+    // Keep an existing entry current (path, icon) after upgrades; a build-tree run leaves it.
+    if autostart::enabled()
+        && autostart::installed()
+        && let Err(e) = autostart::set(true)
+    {
+        warn!("autostart: {e:#}");
     }
     window.set_autostart(autostart::enabled());
     let weak = window.as_weak();
