@@ -2,8 +2,8 @@
 # systemd USER unit for linflowd. Install:
 #   install -Dm644 dist/linflowd.service ~/.config/systemd/user/linflowd.service
 #   systemctl --user daemon-reload && systemctl --user enable --now linflowd
-# Needs the graphical session (KWin D-Bus, XDG_RUNTIME_DIR), hidraw access (uaccess ACL) and
-# membership in the `input` group (evdev + uinput) for flow-out and cursor placement.
+# Needs the graphical session (KWin D-Bus, XDG_RUNTIME_DIR) and the device access granted by
+# dist/70-linflow.rules (uaccess: hidraw, Logitech mouse/keyboard evdev, uinput).
 
 [Unit]
 Description=linflow (Flow-compatible mouse handoff)
@@ -31,7 +31,17 @@ RuntimeDirectoryMode=0700
 # ProtectSystem=strict would otherwise forbid.
 ConfigurationDirectory=linflow
 ConfigurationDirectoryMode=0700
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The daemon is IPv4-only (spec §4.1); netlink lists interfaces for broadcast addresses.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+# Review 2026-12-08 L8: home is read-only apart from the directories above.
+ProtectHome=read-only
+# No core dumps: they would hold the device and session keys (review L1).
+LimitCORE=0
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=graphical-session.target
