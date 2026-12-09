@@ -588,7 +588,6 @@ impl Daemon {
             nb_hosts: self.nb_hosts,
             peer_errors: &self.peer_errors,
             other_device: &other,
-            now,
         });
         self.status_tx.send_if_modified(|cur| {
             let changed = *cur != s;
@@ -976,7 +975,7 @@ impl Daemon {
                 let ctrl = self.desktop.as_ref().and_then(Kde::ctrl_held);
                 let now = Instant::now();
                 let core = &self.core;
-                let present = |h: &str| core.peer_present(h, now);
+                let present = |h: &str| core.peer_present(h);
                 let ctx = EdgeCtx {
                     arrangement: arrangement.as_ref(),
                     own_host: &core.host_id,

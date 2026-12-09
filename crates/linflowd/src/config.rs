@@ -65,7 +65,8 @@ pub struct DiscoveryConfig {
     /// Treat "absent from the first arrangement after a session where we were present" as
     /// removal. [OPEN]/untested (§8.8), off by default.
     pub removal_while_offline: bool,
-    /// Peer presence window for crossing (§6.4 recommendation).
+    /// No longer used (review 2026-12-08 M2: only a live session counts as presence). Still
+    /// accepted so that existing config files load.
     pub presence_ms: u64,
 }
 

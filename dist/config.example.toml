@@ -18,7 +18,6 @@
 # add_trigger = "flag1"    # or "any-ping" (weaker; what the reference test client used)
 # ping_owner_on_add = true
 # removal_while_offline = false
-# presence_ms = 10000
 
 [session]
 # heartbeat_ms = 1000

@@ -80,7 +80,6 @@ pub struct Core {
     hint_ip: HashMap<String, Ipv4Addr>,
     /// Peers on a lower slot that we are waiting for to dial us, since when (§8.5).
     awaiting_dial: HashMap<String, Instant>,
-    last_seen: HashMap<String, Instant>,
     last_initiate: Option<Instant>,
     /// The peer whose SettingsPacket last removed us (§8.8). For status only; never cleared,
     /// shown while UNCONFIGURED.
@@ -108,7 +107,6 @@ impl Core {
             backoff: HashMap::new(),
             hint_ip: HashMap::new(),
             awaiting_dial: HashMap::new(),
-            last_seen: HashMap::new(),
             last_initiate: None,
             removed_by: None,
             add_until: None,
@@ -351,7 +349,6 @@ impl Core {
             return vec![];
         };
         let mut out = vec![];
-        self.last_seen.insert(host.to_owned(), now);
         self.hint_ip.insert(host.to_owned(), ip);
         if peer.slot != slot {
             peer.slot = slot;
@@ -580,21 +577,13 @@ impl Core {
     }
 
     /// Whether flow may cross to `host` (§6.4: live session, device-connect done).
-    /// Whether flow may cross to `host`: a live device-connected session, or a discovery datagram
-    /// within the presence window (§6.4 recommendation; without a session the switch still works
-    /// but no InitiateFlow can be sent).
-    pub fn peer_present(&self, host: &str, now: Instant) -> bool {
+    /// Whether flow may cross to `host` (§6.4): only a live, device-connected session counts.
+    /// Discovery is authenticated but replayable, so it never proves presence (review
+    /// 2026-12-08 M2; local policy).
+    pub fn peer_present(&self, host: &str) -> bool {
         self.sessions
             .get(host)
             .is_some_and(|s| s.established && s.device_connected)
-            || self.peer_recently_seen(host, now)
-    }
-
-    /// Whether a discovery datagram arrived recently.
-    pub fn peer_recently_seen(&self, host: &str, now: Instant) -> bool {
-        self.last_seen.get(host).is_some_and(|t| {
-            now.duration_since(*t) <= Duration::from_millis(self.cfg.discovery.presence_ms)
-        })
     }
 
     /// Push a new layout and host order (left→right or top→bottom, §5.6.2) to every connected
@@ -1130,6 +1119,18 @@ mod tests {
             c.state.peers["hostA"].last_ip.as_deref(),
             Some("192.0.2.66")
         );
+    }
+
+    /// Review 2026-12-08 M2: discovery (replayable) never makes a peer present for crossing;
+    /// only a live, device-connected session does (§6.4).
+    #[test]
+    fn review_m2_presence_needs_a_session() {
+        let (mut c, now) = added_and_connected();
+        assert!(c.peer_present("hostA"));
+        c.on_session_down("hostA", now + Duration::from_secs(600));
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostA", 1, 0, 59870)));
+        c.on_discovery(from(5), 59870, &b, now + Duration::from_secs(601), 0);
+        assert!(!c.peer_present("hostA"), "a fresh Beacon is not presence");
     }
 
     #[test]

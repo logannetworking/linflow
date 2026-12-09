@@ -4,7 +4,6 @@
 //! only as its key id (spec §2.3, §9.7).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
 
 use linflow_ipc::{
     ArrangementStatus, DeviceStatus, Lifecycle, PeerStatus, Problem, SessionPhase, SlotStatus,
@@ -25,7 +24,6 @@ pub struct Inputs<'a> {
     pub peer_errors: &'a BTreeMap<String, String>,
     /// Known peers whose discovery frames recently carried another device's key id.
     pub other_device: &'a BTreeSet<String>,
-    pub now: Instant,
 }
 
 pub fn key_id_hex(k: &KeyId) -> String {
@@ -57,7 +55,7 @@ pub fn build(i: &Inputs) -> Status {
                 last_ip: p.last_ip.clone().unwrap_or_default(),
                 provisional: p.provisional,
                 session: phase.as_str().to_owned(),
-                present: core.peer_present(host, i.now),
+                present: core.peer_present(host),
                 last_error: i.peer_errors.get(host).cloned().unwrap_or_default(),
             }
         })
@@ -206,7 +204,6 @@ mod tests {
             nb_hosts: Some(3),
             peer_errors: errors,
             other_device: &BTreeSet::new(),
-            now: Instant::now(),
         })
     }
 
