@@ -96,4 +96,8 @@ packaging/arch/         PKGBUILD
 
 ## License
 
-GPL-3.0-or-later. See `LICENSE`.
+- Code: GPL-3.0-or-later. See `LICENSE`.
+- Protocol specification (`spec/*.md`): CC-BY-4.0. See `LICENSES/CC-BY-4.0.txt`. You may
+  implement the protocol from it under any licence; credit "linflow protocol specification".
+- Test vectors (`spec/vectors/`): CC0-1.0, public domain. See `LICENSES/CC0-1.0.txt`. Copy them
+  into any test suite.
