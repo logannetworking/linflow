@@ -386,7 +386,10 @@ impl Core {
 
     /// Periodic work: InitiateDiscovery while configured (§8.3), provisional expiry (§8.4).
     pub fn on_tick(&mut self, now: Instant, unix: u64) -> Vec<Action> {
-        let mut out = self.expire_provisional(unix);
+        // Provisional peers are never dropped (maintainer decision 2026-12-08, overriding the
+        // §8.4 step 7 [INFERRED] recommendation); only a removal (§8.8) forgets a peer.
+        let _ = unix;
+        let mut out = vec![];
         let adding = self.adding(now);
         if (!self.configured() && !adding) || self.own_slot.is_none() {
             return out;
@@ -431,26 +434,6 @@ impl Core {
                 to: SocketAddrV4::new(ip, PORT_DISCOVERY_UNICAST),
                 payload: payload.clone(),
             });
-        }
-        out
-    }
-
-    fn expire_provisional(&mut self, unix: u64) -> Vec<Action> {
-        let expired: Vec<String> = self
-            .state
-            .peers
-            .iter()
-            .filter(|(_, p)| {
-                p.provisional
-                    && (unix.saturating_sub(p.provisional_since) > 300
-                        || p.provisional_sessions >= 3)
-            })
-            .map(|(h, _)| h.clone())
-            .collect();
-        let mut out = vec![];
-        for h in expired {
-            warn!(peer = %h, "provisional peer never listed us; dropping (§8.4 step 7)");
-            out.extend(self.forget_peer(&h));
         }
         out
     }
@@ -1177,18 +1160,16 @@ mod tests {
     }
 
     #[test]
-    fn provisional_expiry() {
+    fn provisional_peer_is_never_dropped() {
         let (mut c, now) = added_and_connected();
-        assert!(
-            c.on_tick(now, 200)
-                .iter()
-                .all(|a| !matches!(a, Action::Close { .. }))
-        );
-        let a = c.on_tick(now, 400);
-        assert!(a.contains(&Action::Close {
-            host: "hostA".into()
-        }));
-        assert!(!c.configured());
+        for unix in [200, 400, 100_000] {
+            assert!(
+                c.on_tick(now, unix)
+                    .iter()
+                    .all(|a| !matches!(a, Action::Close { .. }))
+            );
+        }
+        assert!(c.configured());
     }
 
     #[test]
