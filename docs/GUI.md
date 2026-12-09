@@ -61,8 +61,11 @@ The exact types and problem codes are defined in `crates/linflow-ipc`.
 | Method | Effect |
 |---|---|
 | `GetSettings() → a{sv}` | GUI-editable keys, dotted (`policy.keyboard_follow`) |
-| `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns keys that need a restart. Invalid input = D-Bus error, nothing written |
-| `SetArrangement(s layout, as order)` ("horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards), `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. New daemon feature |
+| `SetSettings(a{sv}) → as` | validate all → write config → apply live keys; returns every key saved but not yet running (needs a restart). Invalid input = D-Bus error, nothing written |
+| `SetArrangement(s layout, as order)` | "horizontal"/"vertical", host ids left→right or top→bottom; pushed as a non-owner edit, §5.6.4 [OPEN], verified live against macOS; peers' packets logged for 10 s afterwards |
+| `SetCtrlRequired(b)` | group flag `ctrl_key` (§5.6.1), pushed as a non-owner edit like `SetArrangement`; verified live against macOS (both directions) |
+| `Restart()` | clean shutdown, then re-exec of the same binary and arguments (same PID, so systemd keeps tracking it). Replies first |
+| `Leave()` | remove this computer from Flow: push the §8.8 removal form, close sessions, forget peers, go UNCONFIGURED. G5 |
 
 **Signals:** only the standard `PropertiesChanged`. The GUI derives tray notifications from
 changes in `Problems` and `Peers` (e.g. a new `removed` problem). This keeps one source of truth.
@@ -98,8 +101,14 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
   `discovery.*` / `session.*` timings (spec-tested defaults; advanced use only).
 - Config file stores **only non-default values**, so new spec-tested defaults reach users. 
   `dist/config.example.toml` becomes a reference only.
-- `policy.allow_sharing` needs an explicit confirmation dialog saying what is shared with whom
-  (§9.4).
+- `policy.allow_sharing` is **not editable** (maintainer decision 2026-12-08): the GUI shows a
+  disabled switch with an info icon ("off for security"); `SetSettings` rejects the key.
+- Page layout: main = keyboard follows, hold Ctrl to cross, sharing, appearance. "Show
+  advanced settings" reveals crossing details (incl. flow out), network, slot labels, device,
+  and a diagnostics card (daemon state, key id, arrangement counter). There is no Details page.
+- The linked keyboard is the one the group's arrangement names (`keyboard_id`, chosen in the
+  vendor app); linflow offers no keyboard picker (changing it would be another [OPEN]
+  non-owner edit).
 
 ## 5. UI notes from spec §9
 
@@ -109,7 +118,8 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
   `QUESTIONS.md`.
 - Must never offer: reset/re-pair/regenerate (0x0021 fn 2), show/copy/export of the key or
   identifier, account sign-in (§9.7).
-- Arrangement is view-only until the §5.6.4 non-owner-edit gap is settled (PLAN.md §7).
+- Arrangement edits (order, layout, Ctrl) are pushed as non-owner edits (§5.6.4 [OPEN]);
+  macOS accepted them live (QUESTIONS.md).
 - Tray icon states: daemon down / unconfigured / configured-idle / mouse here / mouse
   elsewhere / problem.
 
@@ -120,8 +130,8 @@ The GUI exposes: `policy.*`, `flow.edge_pressure|cooldown_ms|debounce_ms|rearm_p
 | G1 | `linflow-ipc` + daemon D-Bus serving properties | `busctl --user introspect io.github.logannetworking.Linflow /io/github/logannetworking/Linflow`; `busctl --user monitor io.github.logannetworking.Linflow` while crossing screens → `Holder` changes |
 | G2 ✓ | Window layout "D" (sidebar; arrangement area with computer boxes; slot table with OS from the device), tray, theme (system/light/dark) and zoom (GUI prefs in `$XDG_CONFIG_HOME/linflow/gui.json`). Mockups: design canvas "linflow window design" | launch `linflow-gui`; icon follows mouse handoff; stop the service → "daemon not running" |
 | G3 | Arrangement view | matches Options+ layout on the Mac |
-| G4 | Settings: Get/SetSettings, config writer, live apply | toggle keyboard follow, cross without restart, behaviour changes |
-| G5 | Daemon control, `Leave`, autostart toggle, packaging | restart from tray; autostart on/off survives relogin; Leave → check Options+ on the Mac drops this computer, send me the post-leave log |
+| G4 ✓ | Settings: Get/SetSettings, config writer, live apply, Ctrl toggle, Restart now | toggle keyboard follow, cross without restart, behaviour changes |
+| G5 | `Leave`, autostart toggle, packaging, tray restart (uses `Restart()`) | restart from tray; autostart on/off survives relogin; Leave → check Options+ on the Mac drops this computer, send me the post-leave log |
 
 Each milestone: fmt + clippy clean, unit tests for the pure parts (settings validation,
 live/restart classification, config round-trip, state → property mapping).
