@@ -90,7 +90,10 @@ sessions. Raw logs are local only; nothing below contains secrets.
   our slot went from "Logitech Bolt receiver" (22 bytes) to `myhost` (13), read back exactly
   with `name_len` 13, and stayed through flow out/in. No padding or terminator was needed. (Every
   fn 4 long report already NUL-fills the rest of its 14-byte chunk.) The macOS peer's Flow screen
-  shows our host id either way, so the slot name is only cosmetic.
+  shows our host id either way, so the slot name is only cosmetic. Still open: the Mac's Options+
+  Easy-Switch list kept showing "Logitech Bolt receiver" for that slot afterwards. Options+ may
+  label receiver-connected slots itself, or cache the name; we cannot see which. Default is now
+  `policy.shorter_slot_name = "write"` (maintainer decision).
 - **HID++ replies have no request id (§7.1), live 2026-12-08.** After a timeout, the late reply stayed
   queued on the hidraw fd and was taken as the answer to the next call with the same feature and
   function. Seen as: fn 0 reporting 0 hosts, fn 8 error 0x07, one slot's name read under another.

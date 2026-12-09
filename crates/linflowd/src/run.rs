@@ -56,8 +56,8 @@ fn log_name_write(outcome: &NameWrite) {
             "slot name: shorter name did not read back, plain or NUL-padded (§7.6.2 [OPEN])"
         ),
         NameWrite::SkippedShorter => info!(
-            "slot name not written: shorter than the stored one (§7.6.2 [OPEN]; set \
-             policy.shorter_slot_name = \"write\" to try)"
+            "slot name not written: shorter than the stored one (§7.6.2 [OPEN]; \
+             policy.shorter_slot_name = \"skip\")"
         ),
         NameWrite::Unchanged | NameWrite::NotWritable => {}
     }

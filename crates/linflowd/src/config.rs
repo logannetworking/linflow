@@ -119,8 +119,10 @@ pub struct PolicyConfig {
     pub flow_out: bool,
     /// Write this host's name to its device slot (0x1815, cosmetic, §7.6).
     pub write_slot_name: bool,
-    /// A name shorter than the one stored in the slot (§7.6.2 [OPEN]): "skip" (the spec's
-    /// recommendation) or "write" (write, read back, fall back to NUL padding; logged).
+    /// A name shorter than the one stored in the slot (§7.6.2 [OPEN]): "write" (write, read
+    /// back, fall back to NUL padding; logged) or "skip" (the spec's recommendation). Default
+    /// "write": verified live 2026-12-08 on a Bolt mouse (docs/QUESTIONS.md), maintainer
+    /// decision; the read-back guards it.
     pub shorter_slot_name: ShorterSlotName,
     /// Report our own keyboard slot in our arrangement entry when we push it (local policy,
     /// see docs/QUESTIONS.md "keyboard_channel"). A macOS owner never filled it in itself.
@@ -154,7 +156,7 @@ impl Default for PolicyConfig {
             keyboard_follow: true,
             flow_out: true,
             write_slot_name: true,
-            shorter_slot_name: ShorterSlotName::Skip,
+            shorter_slot_name: ShorterSlotName::Write,
             assert_keyboard_channel: true,
             write_slot_os: true,
         }
