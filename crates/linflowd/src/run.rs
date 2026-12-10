@@ -45,28 +45,41 @@ const CAPTURE_WINDOW: Duration = Duration::from_secs(10);
 
 /// One-line description of a session packet for the post-push capture. Clipboard contents are
 /// never included.
+/// Every field of an arrangement that matters for interop logs, `enabled` included
+/// (§8.8 [OPEN]).
+fn summarize_settings(a: &Arrangement) -> String {
+    let hosts: Vec<String> = a
+        .slots
+        .iter()
+        .map(|s| {
+            format!(
+                "{}@{} kb={} en={}",
+                s.host_id,
+                s.channel,
+                s.keyboard_channel()
+                    .map_or_else(|| "-".to_owned(), |c| c.to_string()),
+                s.enabled
+            )
+        })
+        .collect();
+    format!(
+        "Settings counter={} layout={} slots=[{}] copy_paste={} drag_drop={} \
+         keyboard_link={} ctrl={}",
+        a.counter,
+        a.layout,
+        hosts.join(", "),
+        a.copy_paste,
+        a.drag_drop,
+        a.keyboard_link,
+        a.ctrl_key
+    )
+}
+
 fn summarize(p: &SessionPacket) -> String {
     match p {
         SessionPacket::Heartbeat(_) => "Heartbeat".to_owned(),
         SessionPacket::Device { inner, .. } => match inner {
-            DeviceInner::Settings(a) => {
-                let hosts: Vec<String> = a
-                    .slots
-                    .iter()
-                    .map(|s| format!("{}@{}", s.host_id, s.channel))
-                    .collect();
-                format!(
-                    "Settings counter={} layout={} slots=[{}] copy_paste={} drag_drop={} \
-                     keyboard_link={} ctrl={}",
-                    a.counter,
-                    a.layout,
-                    hosts.join(", "),
-                    a.copy_paste,
-                    a.drag_drop,
-                    a.keyboard_link,
-                    a.ctrl_key
-                )
-            }
+            DeviceInner::Settings(a) => summarize_settings(a),
             DeviceInner::ServerDeviceConnect(_) => "ServerDeviceConnect".to_owned(),
             DeviceInner::ClientDeviceConnect(_) => "ClientDeviceConnect".to_owned(),
             DeviceInner::InitiateFlow(f) => format!("InitiateFlow edge={}", f.edge),
@@ -974,6 +987,8 @@ impl Daemon {
                     }
                     DeviceInner::Settings(a) => {
                         info!(peer = %host, counter = a.counter, layout = %a.layout, "arrangement received");
+                        // Full records, `enabled` included (its meaning is §8.8 [OPEN]).
+                        info!(peer = %host, records = %summarize_settings(&a), "arrangement records");
                         let acts = self.core.on_settings(host, &a);
                         self.exec(acts).await;
                     }
