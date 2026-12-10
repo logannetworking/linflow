@@ -431,7 +431,12 @@ impl View {
 
         Self {
             card_hint,
-            has_problems: !s.problems.is_empty(),
+            // Local policy: a computer that is asleep or off is normal, not an alert; its card
+            // says Offline and the problem stays listed under Connection details.
+            has_problems: s
+                .problems
+                .iter()
+                .any(|p| p.code != linflow_ipc::problem::SESSION_FAILED),
             glance,
             summary,
             hint,
@@ -797,7 +802,10 @@ mod tests {
             "peer-b: check it’s on and on the same network."
         );
         assert_eq!(v.remove_other.as_deref(), Some("peer-b")); // offline: forgotten here only
-        assert_eq!(v.tray_overlay(), "emblem-warning");
+        // Asleep or off is not an alert, but the problem stays listed.
+        assert!(!v.has_problems);
+        assert_eq!(v.problems.len(), 1);
+        assert_eq!(v.tray_overlay(), "");
     }
 
     #[test]
