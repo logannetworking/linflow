@@ -730,7 +730,8 @@ impl Core {
     /// Remove `host` from the group; `host` may be this computer ("leave") or the other one.
     /// Only for a group of two (§8.8: the form for larger groups is [OPEN]), where both mean
     /// the same thing: push the removal form to the other computer, as a native removing
-    /// peer does (§8.8 [CONFIRMED]), then close the session and forget it. The other computer
+    /// peer does (§8.8 [CONFIRMED]), then close the session and forget it (run.rs first gives
+    /// the peer `policy.removal_close_delay_ms` to close it itself). The other computer
     /// is re-added only through a new add round, like a host that removed us (local policy).
     /// If it is offline nothing can reach it: forget it locally, and it keeps listing this
     /// computer until the user removes it there (§8.7; a late removal push is §8.8 [OPEN]).

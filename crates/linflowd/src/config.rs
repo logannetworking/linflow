@@ -151,9 +151,10 @@ pub struct PolicyConfig {
     /// keyboard and sharing header fields, as some native removing peers do). Which one a
     /// native receiver acts on is [OPEN].
     pub removal_form: RemovalForm,
-    /// Keep the session open this long after pushing a removal, logging every packet the peer
-    /// sends and acting on none (§8.8 [OPEN]: how a native receiver answers). 0 = close at
-    /// once, as the native removing peer was seen to.
+    /// After pushing a removal, leave the closing to the peer for at most this long, logging
+    /// any packet it sends and acting on none (§8.8). Local policy from a live finding: a
+    /// macOS peer closed by itself about 0.3 s after the push and dropped us, but kept us
+    /// (shown disconnected) when we closed at once. 0 = close at once.
     pub removal_close_delay_ms: u64,
 }
 
@@ -193,7 +194,7 @@ impl Default for PolicyConfig {
             assert_keyboard_channel: true,
             write_slot_os: true,
             removal_form: RemovalForm::Plain,
-            removal_close_delay_ms: 0,
+            removal_close_delay_ms: 5000,
         }
     }
 }

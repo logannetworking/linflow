@@ -881,10 +881,11 @@ impl Daemon {
                             _ => None,
                         });
                         if let (Some(peer), true) = (pushed_to, delay > 0) {
-                            // Hold the close back and listen (§8.8 [OPEN]).
+                            // Let the peer close first; it drops us only if it can (§8.8,
+                            // `policy.removal_close_delay_ms`).
                             acts.retain(|a| !matches!(a, Action::Close { host } if *host == peer));
                             if let Some(tx) = self.sessions.get(&peer).cloned() {
-                                info!(%peer, delay_ms = delay, "removal pushed: listening before closing (§8.8 [OPEN])");
+                                info!(%peer, delay_ms = delay, "removal pushed: waiting for the peer to close (§8.8)");
                                 self.removing = Some(peer);
                                 tokio::spawn(async move {
                                     tokio::time::sleep(Duration::from_millis(delay)).await;

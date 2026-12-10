@@ -34,7 +34,7 @@
 # assert_keyboard_channel = true  # report our keyboard slot in our arrangement entry
 # write_slot_os = true            # label our device slot as Linux + kernel version
 # removal_form = "plain"         # removal we push (§8.8): "plain" or "reset" (experiment)
-# removal_close_delay_ms = 0     # listen this long after pushing a removal (experiment)
+# removal_close_delay_ms = 5000  # after pushing a removal, let the peer close (at most this long)
 
 [flow]
 # backend = "kde"          # or "none"
