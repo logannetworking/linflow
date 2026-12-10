@@ -468,6 +468,24 @@ fn main() -> anyhow::Result<()> {
             });
         }
     });
+    window.on_cancel_add({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move || {
+            if let Some(w) = weak.upgrade() {
+                w.set_adding_left(0); // the countdown sees 0 and stops
+                w.set_add_failed(false);
+            }
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let res = client::stop_add().await;
+                let _ = weak.upgrade_in_event_loop(move |w| match res {
+                    Ok(()) => w.set_action_error("".into()),
+                    Err(e) => w.set_action_error(format!("Could not cancel adding: {e}").into()),
+                });
+            });
+        }
+    });
     window.on_start_add({
         let weak = window.as_weak();
         let rt = rt.handle().clone();

@@ -515,6 +515,15 @@ impl Core {
         self.last_initiate = None;
     }
 
+    /// End add mode early (local policy): flag-1 broadcasts stop at the next tick and unknown
+    /// hosts are refused again. Returns whether it was running.
+    pub fn stop_add(&mut self, now: Instant) -> bool {
+        let was = self.adding(now);
+        self.add_until = None;
+        self.last_initiate = None;
+        was
+    }
+
     pub fn adding(&self, now: Instant) -> bool {
         self.add_until.is_some_and(|t| now < t)
     }
@@ -1128,6 +1137,23 @@ mod tests {
         assert!(!c2.configured());
         // Add mode ends; hostB stays (now configured, normal broadcasting).
         assert!(!c.adding(now + Duration::from_secs(121)));
+    }
+
+    #[test]
+    fn stop_add_goes_silent_and_refuses_unknown_again() {
+        let mut c = core();
+        let now = Instant::now();
+        c.start_add(now, 120);
+        assert!(!c.on_tick(now, 0).is_empty());
+        assert!(c.stop_add(now));
+        assert!(!c.adding(now));
+        assert!(!c.stop_add(now), "already stopped");
+        let later = now + Duration::from_secs(5);
+        assert!(c.on_tick(later, 0).is_empty(), "unconfigured again: silent");
+        assert!(c.on_incoming("hostA", PEER_IP, later).is_err());
+        let b = DiscoveryPacket::Beacon(Beacon(ann("hostB", 1, 1, 59870)));
+        c.on_discovery(from(6), 59870, &b, later, 0);
+        assert!(!c.configured());
     }
 
     #[test]

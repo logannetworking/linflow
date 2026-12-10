@@ -508,6 +508,7 @@ component AddCard inherits Rectangle {
     in property <bool> failed;
     callback close();
     callback again();
+    callback cancel();
     width: (200px * Theme.zoom);
     height: (112px * Theme.zoom);
     border-radius: (10px * Theme.zoom);
@@ -559,6 +560,14 @@ component AddCard inherits Rectangle {
                 clicked => { root.again(); }
             }
         }
+        if !root.failed: HorizontalLayout {
+            alignment: center;
+            TextButton {
+                text: "Cancel";
+                tint: Theme.muted;
+                clicked => { root.cancel(); }
+            }
+        }
     }
 }
 
@@ -577,6 +586,7 @@ component ArrangementArea inherits Rectangle {
     callback enabled-chosen(string, bool);
     callback add-closed();
     callback add-again();
+    callback add-cancel();
     property <length> bw: (200px * Theme.zoom);
     property <length> bh: (112px * Theme.zoom);
     property <length> gap: (12px * Theme.zoom);
@@ -624,6 +634,7 @@ component ArrangementArea inherits Rectangle {
         failed: root.add-failed;
         close => { root.add-closed(); }
         again => { root.add-again(); }
+        cancel => { root.add-cancel(); }
     }
 }
 
@@ -778,6 +789,7 @@ export component MainWindow inherits Window {
     callback settings-opened();
     callback start-daemon();
     callback start-add();
+    callback cancel-add();
     // The other computer of a two-computer group while online ("" = can't remove, §8.8).
     in property <string> remove-other;
     in property <bool> remove-other-offline;
@@ -972,6 +984,7 @@ export component MainWindow inherits Window {
                     }
                     add-closed => { root.add-failed = false; }
                     add-again => { root.add-failed = false; root.start-add(); }
+                    add-cancel => { root.cancel-add(); }
                 }
                 if root.boxes.length == 0: VerticalLayout {
                     vertical-stretch: 0;

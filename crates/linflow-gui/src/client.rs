@@ -105,6 +105,11 @@ pub async fn start_add() -> Result<u32, String> {
     proxy().await?.start_add().await.map_err(user_message)
 }
 
+/// End add mode early.
+pub async fn stop_add() -> Result<(), String> {
+    proxy().await?.stop_add().await.map_err(user_message)
+}
+
 /// Ask the daemon to restart itself.
 pub async fn restart() -> Result<(), String> {
     proxy().await?.restart().await.map_err(user_message)

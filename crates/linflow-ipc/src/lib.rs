@@ -350,6 +350,9 @@ pub trait Linflow {
     /// returned number of seconds (spec §8.4 only saw this started on the native side).
     fn start_add(&self) -> zbus::Result<u32>;
 
+    /// End add mode early; does nothing if it is not running.
+    fn stop_add(&self) -> zbus::Result<()>;
+
     /// Every GUI-editable setting by dotted key ([`settings`]).
     fn get_settings(&self) -> zbus::Result<std::collections::HashMap<String, OwnedVariant>>;
 

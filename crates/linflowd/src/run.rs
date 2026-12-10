@@ -926,6 +926,12 @@ impl Daemon {
                 };
                 let _ = reply.send(answer);
             }
+            dbus::Command::StopAdd { reply } => {
+                if self.core.stop_add(Instant::now()) {
+                    info!("add mode cancelled");
+                }
+                let _ = reply.send(());
+            }
             dbus::Command::StartAdd { reply } => {
                 const ADD_SECS: u64 = 120;
                 info!(

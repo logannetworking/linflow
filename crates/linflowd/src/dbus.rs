@@ -57,6 +57,9 @@ pub enum Command {
     StartAdd {
         reply: oneshot::Sender<u32>,
     },
+    StopAdd {
+        reply: oneshot::Sender<()>,
+    },
     SetSettings {
         changes: BTreeMap<String, SettingValue>,
         reply: oneshot::Sender<Result<Vec<String>, String>>,
@@ -182,6 +185,12 @@ impl Iface {
     async fn start_add(&self) -> fdo::Result<u32> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::StartAdd { reply })?;
+        Self::wait(answer).await
+    }
+
+    async fn stop_add(&self) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::StopAdd { reply })?;
         Self::wait(answer).await
     }
 
