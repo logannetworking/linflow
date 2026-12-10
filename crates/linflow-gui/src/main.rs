@@ -53,10 +53,15 @@ pub fn show(w: &MainWindow) {
 fn countdown(weak: slint::Weak<MainWindow>) {
     slint::Timer::single_shot(std::time::Duration::from_secs(1), move || {
         if let Some(w) = weak.upgrade() {
+            if w.get_adding_left() == 0 {
+                return; // found one (or cancelled) meanwhile
+            }
             let left = w.get_adding_left() - 1;
             w.set_adding_left(left.max(0));
             if left > 0 {
                 countdown(weak);
+            } else {
+                w.set_add_failed(true); // ran out without finding a computer
             }
         }
     });
@@ -135,10 +140,12 @@ fn apply(w: &MainWindow, v: &View) {
     w.set_online_now(online);
     if w.get_adding_left() > 0 && online > w.get_adding_base() {
         w.set_adding_left(0); // found one: the daemon has left add mode too
+        w.set_add_failed(false);
     }
     w.set_has_problems(v.has_problems);
     w.set_summary(v.summary.as_str().into());
     w.set_hint(v.hint.as_str().into());
+    w.set_card_hint(v.card_hint.as_str().into());
     w.set_vertical(v.vertical);
     w.set_can_rearrange(v.can_rearrange);
     w.set_remove_other(v.remove_other.clone().unwrap_or_default().into());
@@ -471,6 +478,7 @@ fn main() -> anyhow::Result<()> {
                 let _ = weak.upgrade_in_event_loop(move |w| match res {
                     Ok(secs) => {
                         w.set_action_error("".into());
+                        w.set_add_failed(false);
                         w.set_adding_base(w.get_online_now());
                         w.set_adding_left(i32::try_from(secs).unwrap_or(120));
                         countdown(w.as_weak());

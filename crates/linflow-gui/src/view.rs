@@ -86,6 +86,8 @@ pub struct View {
     pub problems: Vec<ProblemRow>,
     /// Diagnostics for the advanced settings (for bug reports): (label, value).
     pub details: Vec<(String, String)>,
+    /// One line under the cards: what to check about an offline computer, or "".
+    pub card_hint: String,
 }
 
 const NONE: &str = "—";
@@ -239,6 +241,7 @@ impl View {
                 flags: String::new(),
                 problems: vec![],
                 details: vec![],
+                card_hint: String::new(),
             };
         };
 
@@ -272,7 +275,8 @@ impl View {
         };
         let hint = match &glance {
             Glance::Starting => {
-                "Waiting for the mouse and your other computer: switch the mouse here once, and keep Flow running on the other computer.".to_owned()
+                "Switch the mouse here once, and keep Flow running on the other computer."
+                    .to_owned()
             }
             Glance::Unconfigured => "Add this computer from Flow on another computer.".to_owned(),
             Glance::Here | Glance::Idle => {
@@ -309,14 +313,15 @@ impl View {
                 let has_mouse = !s.holder.is_empty() && s.holder == x.host_id;
                 let p = peer(&x.host_id);
                 let online = is_us || p.is_some_and(|p| p.present);
-                let status = match (is_us, has_mouse) {
-                    _ if !x.enabled => "Disabled".to_owned(),
-                    (true, true) => "Mouse here · this computer".to_owned(),
-                    (true, false) => "This computer".to_owned(),
-                    (false, true) => "Mouse here".to_owned(),
-                    (false, false) => p
-                        .map(|p| connection_label(&p.session, p.present, p.provisional))
-                        .unwrap_or_else(|| "Not connected".to_owned()),
+                // The card's status line is for peers' connection only: the card itself shows
+                // "This computer" and where the mouse is.
+                let status = if is_us {
+                    String::new()
+                } else if !x.enabled {
+                    "Disabled".to_owned()
+                } else {
+                    p.map(|p| connection_label(&p.session, p.present, p.provisional))
+                        .unwrap_or_else(|| "Not connected".to_owned())
                 };
                 ComputerBox {
                     name: x.host_id.clone(),
@@ -418,7 +423,14 @@ impl View {
             ),
         ];
 
+        let card_hint = boxes
+            .iter()
+            .find(|b| !b.is_us && !b.online)
+            .map(|b| format!("{}: check it’s on and on the same network.", b.name))
+            .unwrap_or_default();
+
         Self {
+            card_hint,
             has_problems: !s.problems.is_empty(),
             glance,
             summary,
@@ -467,11 +479,11 @@ impl View {
     }
 }
 
-/// Box geometry at 100 % zoom; must match `ui/main.slint` (`Computer` size, `ArrangementArea`
+/// Card geometry at 100 % zoom; must match `ui/main.slint` (`Computer` size, `ArrangementArea`
 /// gap).
-pub const BOX_W: f32 = 220.0;
-pub const BOX_H: f32 = 118.0;
-pub const BOX_GAP: f32 = 56.0;
+pub const BOX_W: f32 = 200.0;
+pub const BOX_H: f32 = 112.0;
+pub const BOX_GAP: f32 = 12.0;
 
 /// Where boxes end up after the box at `index` is dropped `(dx, dy)` (100 %-zoom px) from its
 /// place: the axis along which the boxes are spread more (relative to box size) becomes the
@@ -691,6 +703,14 @@ mod tests {
     }
 
     #[test]
+    fn card_status_is_the_peers_connection() {
+        let v = View::from_status(Some(&configured("peer-b")));
+        assert_eq!(v.boxes[0].status, "Connected"); // mouse there: shown by the card, not the text
+        assert_eq!(v.boxes[1].status, ""); // this computer: no status line
+        assert_eq!(v.card_hint, "");
+    }
+
+    #[test]
     fn hint_names_the_edge() {
         let v = View::from_status(Some(&configured("linux-a")));
         assert_eq!(
@@ -771,6 +791,11 @@ mod tests {
         );
         assert_eq!(v.rows[1].status, "Offline");
         assert!(!v.boxes[0].online);
+        assert_eq!(v.boxes[0].status, "Offline");
+        assert_eq!(
+            v.card_hint,
+            "peer-b: check it’s on and on the same network."
+        );
         assert_eq!(v.remove_other.as_deref(), Some("peer-b")); // offline: forgotten here only
         assert_eq!(v.tray_overlay(), "emblem-warning");
     }

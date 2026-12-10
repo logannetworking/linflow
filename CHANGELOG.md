@@ -23,6 +23,9 @@ First release.
 - Keyboard picker listing keyboards seen on this computer by name, filtered to keyboards that
   can be linked.
 - KDE Plasma 6 (Wayland) desktop backend.
+- A window with one card per computer (which one is this computer, where the mouse is, and
+  each peer's connection), the group switches in a bottom bar, connection details on demand,
+  and a System/Light/Dark switch in the header.
 - Settings window and tray icon, start at login.
 - Arch Linux package, systemd user service, udev rule, ufw and firewalld profiles.
 

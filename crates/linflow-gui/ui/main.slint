@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: The linflow contributors
 // SPDX-License-Identifier: MPL-2.0
-// linflow window (design "D": sidebar, arrangement area, slot table). All values come from
-// Rust (src/main.rs `apply`); this file only lays them out. Colors come from `Theme`, a
-// blue-tinted light/dark set of our own (Slint's Palette is read-only).
+// linflow window: a header bar, the computer cards, and a bottom bar with the two group
+// switches and the connection details; Settings opens under the same header. All values come
+// from Rust (src/main.rs `apply`); this file only lays them out. Colours come from `Theme`
+// (Breeze-like; Slint's Palette is read-only).
 
 import { Button, ComboBox, LineEdit, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
 
@@ -64,24 +65,100 @@ global Theme {
     // "System" resolves through the style's own palette: its dark background is #1C1C1C.
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark
         || (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1C1C1C);
-    out property <color> bg: dark ? #161b26 : #f2f5fa;
-    out property <color> sidebar: dark ? #1c2230 : #e6ecf5;
-    out property <color> panel: dark ? #222a3a : #ffffff;
-    out property <color> area: dark ? #1a2130 : #eaf0f8;
-    out property <color> header: dark ? #283246 : #eef2f8;
-    out property <color> border: dark ? #33405a : #c8d3e3;
-    out property <color> text: dark ? #e4eaf5 : #1b2433;
-    out property <color> muted: dark ? #9aa8c0 : #56637a;
-    out property <color> accent: dark ? #4a9eff : #2f7fd8;
-    out property <color> accent-soft: dark ? #1f3352 : #dbe9fa;
-    out property <color> nav-selected: dark ? #263a5c : #cfe0f7;
-    out property <color> nav-hover: dark ? #222b3d : #dde5f1;
-    out property <color> ok: dark ? #3ccf7e : #1f9d55;
-    out property <color> idle: dark ? #6b778c : #8a96a8;
-    out property <color> warn-bg: dark ? #3a2f17 : #fff4dc;
-    out property <color> warn-border: dark ? #c48a1c : #e0a325;
-    out property <color> danger: dark ? #e5534b : #c93c37;
-    out property <color> danger-hover: dark ? #f06a62 : #b0302c;
+    out property <color> window: dark ? #202326 : #eff0f1;
+    out property <color> surface: dark ? #292c30 : #ffffff;
+    out property <color> border: dark ? #3e4349 : #d1d5d9;
+    out property <color> text: dark ? #fcfcfc : #232629;
+    out property <color> muted: dark ? #a1a9b1 : #5f6368;
+    out property <color> accent: dark ? #3daee9 : #1d6fb8;
+    out property <color> on-accent: dark ? #0d1a26 : #ffffff;
+    out property <color> accent-soft: dark ? #1e3a4f : #e3eefa;
+    out property <color> danger: dark ? #ed5e68 : #c0392b;
+    out property <color> danger-hover: dark ? #f27880 : #a93226;
+    out property <color> hover: dark ? #363b41 : #e3e6e9;
+    out property <color> track-off: dark ? #7a828a : #8a9096;
+    out property <color> scrim: dark ? #000000a6 : #00000059;
+}
+
+// Icon outlines on a 24-unit grid.
+global Icons {
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM10.6 2h2.8l.5 2.6 1.6.7 2.2-1.5 2 2-1.5 2.2.7 1.6 2.6.5v2.8l-2.6.5-.7 1.6 1.5 2.2-2 2-2.2-1.5-1.6.7-.5 2.6h-2.8l-.5-2.6-1.6-.7-2.2 1.5-2-2 1.5-2.2-.7-1.6L2 13.4v-2.8l2.6-.5.7-1.6-1.5-2.2 2-2 2.2 1.5 1.6-.7z";
+    out property <string> monitor: "M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 20h8M12 16v4";
+    out property <string> sun: "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
+    out property <string> moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z";
+    out property <string> pointer: "M4 2.5l17 10-7.4 1.9L10.2 22z";
+    out property <string> blocked: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0zM5.6 5.6l12.8 12.8";
+    out property <string> link-off: "M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M3 3l18 18";
+    out property <string> chevron-right: "M9 6l6 6-6 6";
+    out property <string> chevron-down: "M6 9l6 6 6-6";
+    out property <string> check: "M5 12.5l4.5 4.5L19 7.5";
+    out property <string> plug: "M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5";
+    out property <string> spinner: "M12 3a9 9 0 1 0 9 9";
+    out property <string> trash: "M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5";
+}
+
+component Icon inherits Path {
+    in property <color> tint: Theme.text;
+    in property <length> size: 16px;
+    // Stroke width in grid units, as in SVG.
+    in property <float> weight: 1.8;
+    width: root.size * Theme.zoom;
+    height: root.size * Theme.zoom;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: root.size * Theme.zoom * root.weight / 24;
+    fill: transparent;
+}
+
+// A flat text button ("Enable", "Search again", "‹ Overview").
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.accent;
+    in property <length> font-size: 12px;
+    callback clicked;
+    width: label.preferred-width + (12px * Theme.zoom);
+    height: (24px * Theme.zoom);
+    border-radius: (6px * Theme.zoom);
+    background: touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: root.font-size * Theme.zoom;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A square icon button (the gear).
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: (32px * Theme.zoom);
+    height: (32px * Theme.zoom);
+    border-radius: (6px * Theme.zoom);
+    background: root.active ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        commands: root.icon;
+        tint: Theme.text;
+        weight: 1.6;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 // A button for destructive actions: std-widgets' Button has no danger style.
@@ -89,9 +166,12 @@ component DangerButton inherits Rectangle {
     in property <string> text;
     callback clicked;
     min-width: label.preferred-width + (28px * Theme.zoom);
-    min-height: label.preferred-height + (14px * Theme.zoom);
+    min-height: (32px * Theme.zoom);
     border-radius: (6px * Theme.zoom);
     background: touch.has-hover ? Theme.danger-hover : Theme.danger;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text;
         color: #ffffff;
@@ -103,34 +183,113 @@ component DangerButton inherits Rectangle {
     }
 }
 
-component NavItem inherits Rectangle {
+// System / Light / Dark. In the header with icons, in Settings with words: same state.
+component ThemeSwitch inherits Rectangle {
+    in property <int> selected;
+    in property <bool> words;
+    callback chosen(int);
+    height: (32px * Theme.zoom);
+    width: root.words ? (200px * Theme.zoom) : segs.preferred-width;
+    border-radius: (7px * Theme.zoom);
+    background: Theme.hover;
+    accessible-role: tab-list;
+    accessible-label: "Theme";
+    segs := HorizontalLayout {
+        padding: (3px * Theme.zoom);
+        spacing: (2px * Theme.zoom);
+        for item[i] in [
+            { label: "System", icon: Icons.monitor },
+            { label: "Light", icon: Icons.sun },
+            { label: "Dark", icon: Icons.moon },
+        ]: Rectangle {
+            width: root.words ? (62px * Theme.zoom) : (30px * Theme.zoom);
+            horizontal-stretch: 1;
+            border-radius: (5px * Theme.zoom);
+            background: root.selected == i ? Theme.surface : seg-touch.has-hover ? Theme.window : transparent;
+            drop-shadow-blur: root.selected == i ? (2px * Theme.zoom) : 0px;
+            drop-shadow-color: #00000040;
+            accessible-role: tab;
+            accessible-label: item.label;
+            accessible-checkable: true;
+            accessible-checked: root.selected == i;
+            accessible-action-default => { root.chosen(i); }
+            if !root.words: Icon {
+                commands: item.icon;
+                size: 15px;
+                tint: root.selected == i ? Theme.text : Theme.muted;
+            }
+            if root.words: Text {
+                text: item.label;
+                font-size: (12px * Theme.zoom);
+                color: root.selected == i ? Theme.text : Theme.muted;
+            }
+            seg-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.chosen(i); }
+            }
+        }
+    }
+}
+
+// A word toggle for a group setting: empty circle off, ✓ on.
+component Pill inherits Rectangle {
     in property <string> text;
-    in property <bool> selected;
-    callback clicked;
-    height: (34px * Theme.zoom);
-    border-radius: (5px * Theme.zoom);
-    background: selected ? Theme.nav-selected : touch.has-hover ? Theme.nav-hover : transparent;
-    accessible-role: button;
-    accessible-label: text;
-    accessible-action-default => { clicked(); }
+    in-out property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    height: (30px * Theme.zoom);
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    border-width: (1px * Theme.zoom);
+    border-color: root.on ? Theme.accent : Theme.border;
+    background: root.on ? Theme.accent-soft : touch.has-hover ? Theme.hover : Theme.surface;
+    opacity: root.enabled ? 1.0 : 0.45;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(); }
+    function flip() {
+        if (root.enabled) {
+            root.on = !root.on;
+            root.toggled(root.on);
+        }
+    }
+    row := HorizontalLayout {
+        padding-left: (12px * Theme.zoom);
+        padding-right: (12px * Theme.zoom);
+        spacing: (6px * Theme.zoom);
+        alignment: center;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: (14px * Theme.zoom);
+            height: (14px * Theme.zoom);
+            border-radius: self.width / 2;
+            border-width: root.on ? 0px : (1.5px * Theme.zoom);
+            border-color: Theme.track-off;
+            background: root.on ? Theme.accent : transparent;
+            if root.on: Icon {
+                commands: Icons.check;
+                size: 10px;
+                tint: Theme.on-accent;
+                weight: 3.2;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: root.on ? 600 : 400;
+            color: root.on ? Theme.accent : Theme.text;
+        }
+    }
     touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-    Text {
-        x: (12px * Theme.zoom);
-        text: root.text;
-        vertical-alignment: center;
-        font-weight: root.selected ? 600 : 400;
-        color: Theme.text;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.flip(); }
     }
 }
 
-component Dot inherits Rectangle {
-    width: (8px * Theme.zoom);
-    height: (8px * Theme.zoom);
-    border-radius: (4px * Theme.zoom);
-}
-
+// One computer. "This computer" replaces our hostname; the mouse is a ring, a tint and a
+// pointer glyph; peers show their connection on the status line.
 component Computer inherits Rectangle {
     in property <ComputerBox> data;
     in property <bool> draggable;
@@ -142,16 +301,17 @@ component Computer inherits Rectangle {
     in property <string> remove-blocked;
     callback remove-requested();
     callback enabled-chosen(bool);
-    width: (220px * Theme.zoom);
-    height: (118px * Theme.zoom);
-    border-radius: (8px * Theme.zoom);
+    property <bool> quiet: !data.is-us && (!data.online || !data.enabled);
+    width: (200px * Theme.zoom);
+    height: (112px * Theme.zoom);
+    border-radius: (10px * Theme.zoom);
     border-width: data.has-mouse ? (2px * Theme.zoom) : (1px * Theme.zoom);
     border-color: data.has-mouse ? Theme.accent : Theme.border;
-    background: data.has-mouse ? Theme.accent-soft : Theme.panel;
-    drop-shadow-blur: data.has-mouse ? (10px * Theme.zoom) : (0px * Theme.zoom);
-    drop-shadow-color: Theme.accent.transparentize(0.6);
-    accessible-role: button;
-    accessible-label: data.name;
+    background: data.has-mouse ? Theme.accent-soft : root.quiet ? Theme.window : Theme.surface;
+    accessible-role: list-item;
+    accessible-label: (data.is-us ? "This computer" : data.name)
+        + (data.has-mouse ? ", mouse here" : "")
+        + (data.status != "" ? ", " + data.status : "");
     drag := TouchArea {
         enabled: root.draggable;
         mouse-cursor: root.draggable ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
@@ -167,81 +327,94 @@ component Computer inherits Rectangle {
         }
     }
     VerticalLayout {
-        padding: (12px * Theme.zoom);
-        spacing: (3px * Theme.zoom);
+        padding-top: (26px * Theme.zoom);
+        spacing: (4px * Theme.zoom);
+        alignment: start;
         HorizontalLayout {
-            spacing: (6px * Theme.zoom);
-            padding-right: (22px * Theme.zoom); // room for the ⋮ button
+            padding-left: (40px * Theme.zoom);
+            padding-right: (40px * Theme.zoom);
             Text {
-                text: data.name;
+                text: data.is-us ? "This computer" : data.name;
+                horizontal-alignment: center;
                 font-size: (15px * Theme.zoom);
-                font-weight: 700;
+                font-weight: 600;
                 overflow: elide;
-                color: Theme.text;
-            }
-            Rectangle {
-                horizontal-stretch: 0;
-                width: slot-text.preferred-width + (14px * Theme.zoom);
-                height: (18px * Theme.zoom);
-                border-radius: (9px * Theme.zoom);
-                border-width: (1px * Theme.zoom);
-                border-color: Theme.border;
-                slot-text := Text {
-                    text: data.slot;
-                    font-size: (11px * Theme.zoom);
-                    color: Theme.muted;
-                }
+                color: root.quiet ? Theme.muted : Theme.text;
             }
         }
         Text {
             text: data.system == "" ? " " : data.system;
+            horizontal-alignment: center;
             font-size: (12px * Theme.zoom);
             color: Theme.muted;
         }
-        Rectangle { }
+        Rectangle { height: (6px * Theme.zoom); }
         HorizontalLayout {
+            height: (24px * Theme.zoom);
+            alignment: center;
             spacing: (6px * Theme.zoom);
-            alignment: start;
-            Dot {
+            if !data.is-us && !data.enabled: Icon {
                 y: (parent.height - self.height) / 2;
-                background: data.has-mouse ? Theme.accent : data.online ? Theme.ok : Theme.idle;
+                commands: Icons.blocked;
+                size: 14px;
+                weight: 2.2;
             }
-            Text {
+            if !data.is-us && data.enabled && !data.online: Icon {
+                y: (parent.height - self.height) / 2;
+                commands: Icons.link-off;
+                size: 14px;
+                weight: 2;
+            }
+            if !data.is-us: Text {
                 text: data.status;
+                vertical-alignment: center;
                 font-size: (12px * Theme.zoom);
-                font-weight: data.has-mouse ? 600 : 400;
-                color: data.has-mouse ? Theme.accent : Theme.text;
+                color: Theme.text;
+            }
+            if !data.is-us && !data.enabled: TextButton {
+                y: (parent.height - self.height) / 2;
+                text: "Enable";
+                clicked => { root.enabled-chosen(true); }
             }
         }
     }
-    // A disabled computer: one click turns it back on.
-    if !data.enabled: Button {
-        x: parent.width - self.width - (10px * Theme.zoom);
-        y: parent.height - self.height - (8px * Theme.zoom);
-        text: "Enable";
-        primary: true;
-        clicked => { root.enabled-chosen(true); }
+    // Where the mouse is: a pointer glyph mirroring the ⋮ in the top-left corner.
+    if data.has-mouse: Rectangle {
+        x: (8px * Theme.zoom);
+        y: (8px * Theme.zoom);
+        width: (28px * Theme.zoom);
+        height: (28px * Theme.zoom);
+        accessible-role: text;
+        accessible-label: "Mouse here";
+        Icon {
+            commands: Icons.pointer;
+            size: 24px;
+            fill: Theme.accent;
+            tint: Theme.surface;
+            weight: 1.5;
+        }
     }
     // ⋮ menu, top right.
     more := Rectangle {
-        x: parent.width - self.width - (6px * Theme.zoom);
-        y: (6px * Theme.zoom);
-        width: (24px * Theme.zoom);
-        height: (24px * Theme.zoom);
+        x: parent.width - self.width - (8px * Theme.zoom);
+        y: (8px * Theme.zoom);
+        width: (28px * Theme.zoom);
+        height: (28px * Theme.zoom);
         border-radius: (6px * Theme.zoom);
-        background: more-touch.has-hover ? Theme.nav-hover : transparent;
+        background: more-touch.has-hover ? Theme.hover : transparent;
         accessible-role: button;
         accessible-label: "More actions for " + data.name;
+        accessible-action-default => { menu.show(); }
         VerticalLayout {
             alignment: center;
-            spacing: (2px * Theme.zoom);
+            spacing: (2.5px * Theme.zoom);
             for _ in 3: HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: (3px * Theme.zoom);
-                    height: (3px * Theme.zoom);
-                    border-radius: (1.5px * Theme.zoom);
-                    background: Theme.muted;
+                    width: (3.5px * Theme.zoom);
+                    height: (3.5px * Theme.zoom);
+                    border-radius: (1.75px * Theme.zoom);
+                    background: Theme.text;
                 }
             }
         }
@@ -252,25 +425,29 @@ component Computer inherits Rectangle {
     }
     menu := PopupWindow {
         x: more.x + more.width - (200px * Theme.zoom);
-        y: more.y + more.height + (2px * Theme.zoom);
+        y: more.y + more.height + (4px * Theme.zoom);
         width: (200px * Theme.zoom);
         Rectangle {
-            border-radius: (8px * Theme.zoom);
+            border-radius: (10px * Theme.zoom);
             border-width: (1px * Theme.zoom);
             border-color: Theme.border;
-            background: Theme.panel;
-            drop-shadow-blur: (10px * Theme.zoom);
+            background: Theme.surface;
+            drop-shadow-blur: (14px * Theme.zoom);
             drop-shadow-color: #00000040;
             VerticalLayout {
-                padding: (4px * Theme.zoom);
+                padding: (5px * Theme.zoom);
+                spacing: (2px * Theme.zoom);
                 Rectangle {
-                    height: toggle-item.preferred-height;
-                    border-radius: (5px * Theme.zoom);
-                    background: toggle-touch.has-hover ? Theme.nav-hover : transparent;
-                    toggle-item := HorizontalLayout {
-                        padding: (8px * Theme.zoom);
+                    height: (34px * Theme.zoom);
+                    border-radius: (6px * Theme.zoom);
+                    background: toggle-touch.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: root.data.enabled ? "Disable" : "Enable";
+                    HorizontalLayout {
+                        padding-left: (10px * Theme.zoom);
                         Text {
-                            text: root.data.enabled ? "Disable (no crossing)" : "Enable";
+                            text: root.data.enabled ? "Disable" : "Enable";
+                            vertical-alignment: center;
                             color: Theme.text;
                         }
                     }
@@ -280,31 +457,36 @@ component Computer inherits Rectangle {
                     }
                 }
                 Rectangle {
+                    height: (1px * Theme.zoom);
+                    background: Theme.border;
+                }
+                Rectangle {
                     height: item.preferred-height;
-                    border-radius: (5px * Theme.zoom);
-                    background: remove-touch.has-hover && root.remove-blocked == "" ? Theme.nav-hover : transparent;
+                    border-radius: (6px * Theme.zoom);
+                    background: remove-touch.has-hover && root.remove-blocked == "" ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: "Remove from Flow…";
                     item := VerticalLayout {
-                        padding: (8px * Theme.zoom);
+                        padding-left: (10px * Theme.zoom);
+                        padding-right: (10px * Theme.zoom);
+                        padding-top: (8px * Theme.zoom);
+                        padding-bottom: (8px * Theme.zoom);
                         spacing: (2px * Theme.zoom);
                         HorizontalLayout {
                             spacing: (8px * Theme.zoom);
-                            Path {
-                                width: (14px * Theme.zoom);
-                                height: (14px * Theme.zoom);
-                                viewbox-width: 16;
-                                viewbox-height: 16;
-                                commands: "M2 4 L14 4 M6 4 L6 2.5 L10 2.5 L10 4 M3.5 4 L4.5 14 L11.5 14 L12.5 4 M6.5 6.5 L6.5 11.5 M9.5 6.5 L9.5 11.5";
-                                stroke: root.remove-blocked == "" ? Theme.danger : Theme.idle;
-                                stroke-width: (1.4px * Theme.zoom);
+                            Icon {
+                                commands: Icons.trash;
+                                size: 14px;
+                                tint: root.remove-blocked == "" ? Theme.danger : Theme.muted;
                             }
                             Text {
                                 text: "Remove from Flow…";
-                                color: root.remove-blocked == "" ? Theme.danger : Theme.idle;
+                                color: root.remove-blocked == "" ? Theme.danger : Theme.muted;
                             }
                         }
                         if root.remove-blocked != "": Text {
                             text: root.remove-blocked;
-                            font-size: (11px * Theme.zoom);
+                            font-size: (12px * Theme.zoom);
                             wrap: word-wrap;
                             color: Theme.muted;
                         }
@@ -320,108 +502,93 @@ component Computer inherits Rectangle {
     }
 }
 
-// Column widths of the slot table, shared by header and rows.
-component Cells inherits HorizontalLayout {
-    in property <[string]> cells;
-    in property <bool> strong;
-    in property <bool> dim;
-    in property <color> status-color;
-    padding-left: (12px * Theme.zoom);
-    padding-right: (12px * Theme.zoom);
-    spacing: (8px * Theme.zoom);
-    Text { width: (36px * Theme.zoom); text: cells[0]; font-weight: strong ? 600 : 400; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-    Text { min-width: (110px * Theme.zoom); horizontal-stretch: 2; text: cells[1]; overflow: elide; font-weight: strong ? 600 : 400; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-    Text { min-width: (80px * Theme.zoom); horizontal-stretch: 1; text: cells[2]; overflow: elide; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 1; text: cells[3]; overflow: elide; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 1; text: cells[4]; overflow: elide; color: status-color; vertical-alignment: center; }
-    Text { width: (50px * Theme.zoom); text: cells[5]; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-    Text { width: (64px * Theme.zoom); text: cells[6]; color: dim ? Theme.muted : Theme.text; vertical-alignment: center; }
-}
-
-component SlotTable inherits Rectangle {
-    in property <[SlotRow]> rows;
-    border-radius: (6px * Theme.zoom);
-    border-width: (1px * Theme.zoom);
-    border-color: Theme.border;
-    background: Theme.panel;
-    clip: true;
+// The card that stands in for the next computer while adding, or when nothing was found.
+component AddCard inherits Rectangle {
+    in property <int> left;
+    in property <bool> failed;
+    callback close();
+    callback again();
+    width: (200px * Theme.zoom);
+    height: (112px * Theme.zoom);
+    border-radius: (10px * Theme.zoom);
+    border-width: (1.5px * Theme.zoom);
+    border-color: Theme.accent;
+    accessible-role: list-item;
+    accessible-label: root.failed ? "Nothing found" : "Looking for a computer";
     VerticalLayout {
-        Rectangle {
-            height: (32px * Theme.zoom);
-            background: Theme.header;
-            Cells {
-                cells: ["Slot", "Computer", "System", "Address", "Status", "Side", "Keyboard"];
-                strong: true;
-                dim: true;
-                status-color: Theme.muted;
+        padding-left: (16px * Theme.zoom);
+        padding-right: (16px * Theme.zoom);
+        alignment: center;
+        spacing: (4px * Theme.zoom);
+        HorizontalLayout {
+            alignment: center;
+            spacing: (8px * Theme.zoom);
+            if !root.failed: Icon {
+                y: (parent.height - self.height) / 2;
+                commands: Icons.spinner;
+                tint: Theme.accent;
+                weight: 2.4;
+            }
+            Text {
+                text: root.failed ? "Nothing found"
+                    : "Looking… " + floor(root.left / 60) + ":"
+                        + (root.left - floor(root.left / 60) * 60 < 10 ? "0" : "")
+                        + (root.left - floor(root.left / 60) * 60);
+                font-weight: 600;
+                color: Theme.text;
             }
         }
-        for r[i] in root.rows: Rectangle {
-            height: (38px * Theme.zoom);
-            background: r.is-us ? Theme.accent-soft : transparent;
-            Rectangle {
-                y: 0;
-                height: (1px * Theme.zoom);
-                background: Theme.border;
+        Text {
+            text: root.failed ? "Is it on, on this network, with Logi Options+?"
+                : "Keep the other computer on and on this network.";
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: (12px * Theme.zoom);
+            color: Theme.muted;
+        }
+        if root.failed: HorizontalLayout {
+            alignment: center;
+            spacing: (4px * Theme.zoom);
+            TextButton {
+                text: "Close";
+                tint: Theme.muted;
+                clicked => { root.close(); }
             }
-            Cells {
-                cells: [r.slot, r.computer, r.system, r.address, r.status, r.side, r.keyboard];
-                strong: r.is-us;
-                dim: r.empty;
-                status-color: r.empty ? Theme.muted
-                    : r.status == "Mouse here" ? Theme.accent
-                    : r.status == "Connected" ? Theme.ok : Theme.text;
+            TextButton {
+                text: "Search again";
+                clicked => { root.again(); }
             }
         }
     }
 }
 
-// Boxes placed by layout (§5.6.2: index 0 = left/top), joined by links that show whether
-// crossing needs Ctrl. A box can be dragged anywhere; where it lands decides layout and order
-// (src/view.rs `rearranged`; BOX_GAP there must match `gap` here).
+// Cards placed by layout (§5.6.2: index 0 = left/top), with an add card after them while
+// adding. A card can be dragged anywhere; where it lands decides layout and order
+// (src/view.rs `rearranged`; BOX_W, BOX_H and BOX_GAP there must match here).
 component ArrangementArea inherits Rectangle {
     in property <[ComputerBox]> boxes;
     in property <bool> vertical;
     in property <bool> can-rearrange;
-    in property <bool> ctrl-required;
     in property <string> remove-blocked;
+    in property <int> adding-left;
+    in property <bool> add-failed;
     callback dropped(int, float, float);
     callback remove-requested(ComputerBox);
     callback enabled-chosen(string, bool);
-    property <length> bw: (220px * Theme.zoom);
-    property <length> bh: (118px * Theme.zoom);
-    property <length> gap: (56px * Theme.zoom);
-    property <int> n: boxes.length;
+    callback add-closed();
+    callback add-again();
+    property <length> bw: (200px * Theme.zoom);
+    property <length> bh: (112px * Theme.zoom);
+    property <length> gap: (12px * Theme.zoom);
+    property <bool> extra: root.adding-left > 0 || root.add-failed;
+    property <int> n: boxes.length + (root.extra ? 1 : 0);
     property <length> total-w: vertical ? bw : n * bw + (n - 1) * gap;
     property <length> total-h: vertical ? n * bh + (n - 1) * gap : bh;
     property <length> ox: (self.width - total-w) / 2;
-    property <length> oy: (self.height - total-h) / 2 + (8px * Theme.zoom);
     property <int> drag-index: -1;
     property <length> dx;
     property <length> dy;
-
-    // Links between neighbours.
-    for b[i] in root.boxes: Rectangle {
-        visible: i > 0;
-        x: root.vertical ? root.ox + root.bw / 2 - self.width / 2 : root.ox + i * (root.bw + root.gap) - root.gap;
-        y: root.vertical ? root.oy + i * (root.bh + root.gap) - root.gap : root.oy + root.bh / 2 - self.height / 2;
-        width: root.vertical ? (2px * Theme.zoom) : root.gap;
-        height: root.vertical ? root.gap : (2px * Theme.zoom);
-        background: Theme.border;
-        if root.ctrl-required: Rectangle {
-            width: ctrl-text.preferred-width + (10px * Theme.zoom);
-            height: (18px * Theme.zoom);
-            border-radius: (4px * Theme.zoom);
-            border-width: (1px * Theme.zoom);
-            border-color: Theme.border;
-            background: Theme.panel;
-            ctrl-text := Text {
-                text: "Ctrl";
-                font-size: (11px * Theme.zoom);
-                color: Theme.muted;
-            }
-        }
-    }
+    height: root.total-h;
 
     for b[i] in root.boxes: Computer {
         data: b;
@@ -430,7 +597,7 @@ component ArrangementArea inherits Rectangle {
         remove-requested => { root.remove-requested(b); }
         enabled-chosen(on) => { root.enabled-chosen(b.name, on); }
         x: (root.vertical ? root.ox : root.ox + i * (root.bw + root.gap)) + (root.drag-index == i ? root.dx : 0);
-        y: (root.vertical ? root.oy + i * (root.bh + root.gap) : root.oy) + (root.drag-index == i ? root.dy : 0);
+        y: (root.vertical ? i * (root.bh + root.gap) : 0) + (root.drag-index == i ? root.dy : 0);
         opacity: root.drag-index == i ? 0.85 : 1.0;
         dragged(sx, sy) => {
             if (root.drag-index != i) {
@@ -450,122 +617,116 @@ component ArrangementArea inherits Rectangle {
             root.dy = 0;
         }
     }
-}
-
-// The one tooltip shown by an InfoIcon. Drawn on top of the whole window by MainWindow, so
-// it never takes the pointer away from the icon (a PopupWindow does, and flickers).
-global Tip {
-    in-out property <bool> shown;
-    in-out property <string> title;
-    in-out property <string> text;
-    in-out property <bool> urgent;
-    // Window coordinates of the icon's bottom-right corner.
-    in-out property <length> x;
-    in-out property <length> y;
-}
-
-// A small "i": hovering anywhere inside the circle shows `title`/`text`. `urgent` draws it in
-// the warning color.
-component InfoIcon inherits Rectangle {
-    in property <string> title;
-    in property <string> text;
-    in property <bool> urgent;
-    property <color> tint: root.urgent ? Theme.warn-border : Theme.muted;
-    width: (20px * Theme.zoom);
-    height: (20px * Theme.zoom);
-    border-radius: self.width / 2;
-    border-width: (1.5px * Theme.zoom);
-    border-color: touch.has-hover ? Theme.accent : root.tint;
-    accessible-role: AccessibleRole.text;
-    accessible-label: root.title;
-    accessible-description: root.text;
-    Text {
-        text: "i";
-        font-weight: 700;
-        font-size: (11px * Theme.zoom);
-        color: touch.has-hover ? Theme.accent : root.tint;
-    }
-    touch := TouchArea {
-        width: 100%;
-        height: 100%;
-        changed has-hover => {
-            if (self.has-hover) {
-                Tip.title = root.title;
-                Tip.text = root.text;
-                Tip.urgent = root.urgent;
-                Tip.x = root.absolute-position.x + root.width;
-                Tip.y = root.absolute-position.y + root.height;
-                Tip.shown = true;
-            } else if (Tip.title == root.title) {
-                Tip.shown = false;
-            }
-        }
+    if root.extra: AddCard {
+        x: root.vertical ? root.ox : root.ox + root.boxes.length * (root.bw + root.gap);
+        y: root.vertical ? root.boxes.length * (root.bh + root.gap) : 0;
+        left: root.adding-left;
+        failed: root.add-failed;
+        close => { root.add-closed(); }
+        again => { root.add-again(); }
     }
 }
 
-// One setting: label and explanation on the left, its control on the right, then a fixed
-// column for an optional info icon so controls line up.
-component SettingRow inherits HorizontalLayout {
+// The connection details table: one row per device slot.
+component Cells inherits HorizontalLayout {
+    in property <[string]> cells;
+    in property <bool> dim;
+    in property <bool> head;
+    spacing: (12px * Theme.zoom);
+    property <color> c: root.head || root.dim ? Theme.muted : Theme.text;
+    Text { min-width: (110px * Theme.zoom); horizontal-stretch: 2; text: cells[0]; overflow: elide; color: c; font-size: (12px * Theme.zoom); }
+    Text { width: (36px * Theme.zoom); text: cells[1]; color: c; font-size: (12px * Theme.zoom); }
+    Text { min-width: (80px * Theme.zoom); horizontal-stretch: 1; text: cells[2]; overflow: elide; color: c; font-size: (12px * Theme.zoom); }
+    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 1; text: cells[3]; overflow: elide; color: c; font-size: (12px * Theme.zoom); }
+    Text { min-width: (90px * Theme.zoom); horizontal-stretch: 2; text: cells[4]; overflow: elide; color: c; font-size: (12px * Theme.zoom); }
+    Text { width: (60px * Theme.zoom); text: cells[5]; color: c; font-size: (12px * Theme.zoom); }
+}
+
+// One setting: label and note on the left, its control on the right; a divider below unless
+// it is the last row of its group.
+component SettingRow inherits Rectangle {
     in property <string> label;
     in property <string> note;
-    in property <string> info-title;
-    in property <string> info;
-    in property <bool> info-urgent;
-    spacing: (12px * Theme.zoom);
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        spacing: (2px * Theme.zoom);
+    in property <bool> last;
+    min-height: max((48px * Theme.zoom), row.preferred-height);
+    row := HorizontalLayout {
+        padding-left: (16px * Theme.zoom);
+        padding-right: (16px * Theme.zoom);
+        padding-top: (8px * Theme.zoom);
+        padding-bottom: (8px * Theme.zoom);
+        spacing: (16px * Theme.zoom);
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: (2px * Theme.zoom);
+            Text {
+                text: root.label;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                font-size: (12px * Theme.zoom);
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - self.height;
+        height: (1px * Theme.zoom);
+        background: Theme.border;
+    }
+}
+
+// A titled group of settings rows.
+component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: (6px * Theme.zoom);
+    HorizontalLayout {
+        padding-left: (16px * Theme.zoom);
+        padding-top: (6px * Theme.zoom);
+        spacing: (8px * Theme.zoom);
+        alignment: start;
         Text {
-            text: root.label;
-            font-size: (14px * Theme.zoom);
-            font-weight: 500;
+            text: root.title;
+            font-weight: 600;
             color: Theme.text;
-            wrap: word-wrap;
         }
         if root.note != "": Text {
             text: root.note;
-            font-size: (11.5px * Theme.zoom);
+            font-size: (12px * Theme.zoom);
+            vertical-alignment: center;
             color: Theme.muted;
-            wrap: word-wrap;
         }
     }
-    @children
     Rectangle {
-        width: (20px * Theme.zoom);
-        horizontal-stretch: 0;
-        if root.info != "": InfoIcon {
-            y: (parent.height - self.height) / 2;
-            title: root.info-title;
-            text: root.info;
-            urgent: root.info-urgent;
+        border-radius: (10px * Theme.zoom);
+        border-width: (1px * Theme.zoom);
+        border-color: Theme.border;
+        background: Theme.surface;
+        clip: true;
+        VerticalLayout {
+            @children
         }
     }
 }
 
-// A group of settings on a panel.
-component Card inherits Rectangle {
-    border-radius: (8px * Theme.zoom);
+component Banner inherits Rectangle {
+    in property <string> text;
+    border-radius: (6px * Theme.zoom);
     border-width: (1px * Theme.zoom);
-    border-color: Theme.border;
-    background: Theme.panel;
+    border-color: Theme.danger;
+    background: Theme.surface;
     VerticalLayout {
-        padding: (14px * Theme.zoom);
-        spacing: (14px * Theme.zoom);
-        @children
+        padding: (10px * Theme.zoom);
+        Text { text: root.text; wrap: word-wrap; color: Theme.text; }
     }
-}
-
-component Heading inherits Text {
-    font-size: (19px * Theme.zoom);
-    font-weight: 700;
-    color: Theme.text;
-}
-
-component Section inherits Text {
-    font-size: (13px * Theme.zoom);
-    font-weight: 700;
-    color: Theme.muted;
 }
 
 export component MainWindow inherits Window {
@@ -575,7 +736,7 @@ export component MainWindow inherits Window {
     preferred-height: (680px * Theme.zoom);
     min-width: (680px * Theme.zoom);
     min-height: (500px * Theme.zoom);
-    background: Theme.bg;
+    background: Theme.window;
     default-font-size: (13px * Theme.zoom);
     default-font-family: "Noto Sans";
 
@@ -583,6 +744,8 @@ export component MainWindow inherits Window {
     in property <bool> has-problems;
     in property <string> summary;
     in property <string> hint;
+    // Under the cards: what to check about an offline computer ("" = nothing).
+    in property <string> card-hint;
     in property <bool> vertical;
     in property <[ComputerBox]> boxes;
     in property <[SlotRow]> rows;
@@ -626,9 +789,12 @@ export component MainWindow inherits Window {
     callback set-enabled(string, bool);
     // Seconds left in add mode, 0 when off.
     in-out property <int> adding-left;
+    // Add mode ran out without finding a computer.
+    in-out property <bool> add-failed;
     // Online computers when add mode started; one more ends the countdown.
     in-out property <int> adding-base;
     in-out property <int> online-now;
+    in-out property <bool> details-open;
     callback autostart-toggled(bool);
     in-out property <bool> autostart;
     callback set-ctrl(bool);
@@ -652,116 +818,149 @@ export component MainWindow inherits Window {
         Palette.color-scheme = t == 1 ? ColorScheme.light : t == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
 
-    HorizontalLayout {
+    VerticalLayout {
+        // ---------------------------------------------------------------- Header
         Rectangle {
-            width: (168px * Theme.zoom);
-            background: Theme.sidebar;
-            VerticalLayout {
-                padding: (10px * Theme.zoom);
-                spacing: (2px * Theme.zoom);
-                alignment: start;
-                HorizontalLayout {
-                    padding-left: (12px * Theme.zoom);
-                    height: (36px * Theme.zoom);
-                    Text {
-                        text: "linflow";
-                        font-size: (15px * Theme.zoom);
-                        font-weight: 700;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                    }
-                }
-                NavItem { text: "Overview"; selected: root.page == 0; clicked => { root.page = 0; } }
-                NavItem { text: "Settings"; selected: root.page == 1; clicked => { root.page = 1; root.settings-opened(); } }
-            }
-        }
-        Rectangle { width: (1px * Theme.zoom); background: Theme.border; }
-
-        // ---------------------------------------------------------------- Overview
-        if root.page == 0: VerticalLayout {
-            padding: (20px * Theme.zoom);
-            spacing: (14px * Theme.zoom);
-            if root.action-error != "": Rectangle {
-                border-radius: (6px * Theme.zoom);
-                background: Theme.warn-bg;
-                border-width: (1px * Theme.zoom);
-                border-color: Theme.warn-border;
-                VerticalLayout {
-                    padding: (10px * Theme.zoom);
-                    Text {
-                        text: root.action-error;
-                        wrap: word-wrap;
-                        color: Theme.text;
-                    }
-                }
-            }
-
-            if root.has-problems: Rectangle {
-                border-radius: (6px * Theme.zoom);
-                background: Theme.warn-bg;
-                border-width: (1px * Theme.zoom);
-                border-color: Theme.warn-border;
-                VerticalLayout {
-                    padding: (10px * Theme.zoom);
-                    spacing: (4px * Theme.zoom);
-                    for p in root.problems: Text {
-                        text: "⚠  " + p.message;
-                        wrap: word-wrap;
-                        color: Theme.text;
-                    }
-                }
-            }
-
-            Rectangle {
-                min-height: root.vertical ? (340px * Theme.zoom) : (200px * Theme.zoom);
-                vertical-stretch: 1;
-                border-radius: (8px * Theme.zoom);
-                border-width: (1px * Theme.zoom);
-                border-color: Theme.border;
-                background: Theme.area;
+            height: (48px * Theme.zoom);
+            background: Theme.window;
+            HorizontalLayout {
+                padding-left: (24px * Theme.zoom);
+                padding-right: (24px * Theme.zoom);
+                spacing: (8px * Theme.zoom);
                 Text {
-                    x: (14px * Theme.zoom);
-                    y: (10px * Theme.zoom);
-                    text: root.can-rearrange ? "Arrangement · drag a computer beside, above or below another" : "Arrangement";
-                    font-size: (12px * Theme.zoom);
-                    color: Theme.muted;
+                    horizontal-stretch: 1;
+                    text: "linflow";
+                    vertical-alignment: center;
+                    font-size: (15px * Theme.zoom);
+                    font-weight: 600;
+                    color: Theme.text;
                 }
-                if root.daemon-up: HorizontalLayout {
-                    // A layout in a plain Rectangle fills it unless sized: keep it to its buttons.
-                    width: self.preferred-width;
-                    height: self.preferred-height;
-                    x: parent.width - self.width - (8px * Theme.zoom);
-                    y: (6px * Theme.zoom);
-                    spacing: (6px * Theme.zoom);
-                    Button {
-                        text: root.adding-left > 0 ? "Looking for computers… " + root.adding-left + " s" : "Add a computer";
-                        primary: true;
-                        enabled: root.adding-left == 0;
-                        clicked => { root.start-add(); }
-                    }
-                }
-                if root.boxes.length == 0: VerticalLayout {
+                VerticalLayout {
                     alignment: center;
-                    spacing: (12px * Theme.zoom);
-                    Text {
-                        text: root.daemon-up ? "No arrangement received yet." : root.summary;
-                        horizontal-alignment: center;
-                        color: Theme.muted;
-                    }
-                    if !root.daemon-up: HorizontalLayout {
-                        alignment: center;
-                        Button {
-                            text: "Start linflow";
-                            primary: true;
-                            clicked => { root.start-daemon(); }
+                    add := Rectangle {
+                        property <bool> can: root.daemon-up && root.adding-left == 0;
+                        height: (32px * Theme.zoom);
+                        width: add-row.preferred-width;
+                        border-radius: (6px * Theme.zoom);
+                        border-width: (1px * Theme.zoom);
+                        border-color: Theme.border;
+                        background: add-touch.has-hover && self.can ? Theme.hover : Theme.surface;
+                        opacity: self.can ? 1.0 : 0.45;
+                        accessible-role: button;
+                        accessible-label: "Add computer";
+                        accessible-enabled: self.can;
+                        accessible-action-default => { if (add.can) { root.add-failed = false; root.start-add(); } }
+                        add-row := HorizontalLayout {
+                            padding-left: (12px * Theme.zoom);
+                            padding-right: (12px * Theme.zoom);
+                            spacing: (6px * Theme.zoom);
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                commands: Icons.plus;
+                                weight: 2;
+                            }
+                            Text {
+                                text: "Add computer";
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                        }
+                        add-touch := TouchArea {
+                            enabled: add.can;
+                            mouse-cursor: add.can ? MouseCursor.pointer : MouseCursor.default;
+                            clicked => { root.add-failed = false; root.start-add(); }
                         }
                     }
                 }
+                VerticalLayout {
+                    alignment: center;
+                    ThemeSwitch {
+                        selected: root.theme;
+                        chosen(i) => { root.theme-chosen(i); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.gear;
+                        label: "Settings";
+                        active: root.page == 1;
+                        clicked => {
+                            if (root.page == 1) {
+                                root.page = 0;
+                            } else {
+                                root.page = 1;
+                                root.settings-opened();
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: (1px * Theme.zoom);
+                background: Theme.border;
+            }
+        }
+
+        // ---------------------------------------------------------------- Service down
+        if root.page == 0 && !root.daemon-up: VerticalLayout {
+            alignment: center;
+            spacing: (12px * Theme.zoom);
+            HorizontalLayout {
+                alignment: center;
+                Icon {
+                    commands: Icons.plug;
+                    size: 32px;
+                    tint: Theme.muted;
+                    weight: 1.6;
+                }
+            }
+            Text {
+                text: "linflow isn’t running";
+                horizontal-alignment: center;
+                font-size: (15px * Theme.zoom);
+                font-weight: 600;
+                color: Theme.text;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "Start linflow";
+                    primary: true;
+                    clicked => { root.start-daemon(); }
+                }
+            }
+            if root.action-error != "": Text {
+                text: root.action-error;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Theme.danger;
+            }
+        }
+
+        // ---------------------------------------------------------------- Overview
+        if root.page == 0 && root.daemon-up: HorizontalLayout {
+            padding-left: (24px * Theme.zoom);
+            padding-right: (24px * Theme.zoom);
+            alignment: center;
+            VerticalLayout {
+                max-width: (680px * Theme.zoom);
+                preferred-width: (680px * Theme.zoom);
+                padding-bottom: (16px * Theme.zoom);
+                // The cards stay put whatever opens below them.
+                Rectangle {
+                    vertical-stretch: 0;
+                    min-height: (16px * Theme.zoom);
+                    preferred-height: root.vertical ? (72px * Theme.zoom) : (152px * Theme.zoom);
+                }
                 if root.boxes.length > 0: ArrangementArea {
+                    vertical-stretch: 0;
                     boxes: root.boxes;
                     vertical: root.vertical;
                     can-rearrange: root.can-rearrange;
-                    ctrl-required: root.ctrl-required;
+                    adding-left: root.adding-left;
+                    add-failed: root.add-failed;
                     remove-blocked: root.remove-other != "" ? ""
                         : "Groups of three or more: remove it in Options+.";
                     dropped(i, dx, dy) => { root.box-dropped(i, dx, dy); }
@@ -771,48 +970,144 @@ export component MainWindow inherits Window {
                         root.remove-target-is-us = b.is-us;
                         root.confirm-remove = true;
                     }
+                    add-closed => { root.add-failed = false; }
+                    add-again => { root.add-failed = false; root.start-add(); }
                 }
-            }
+                if root.boxes.length == 0: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: (6px * Theme.zoom);
+                    Text {
+                        text: root.summary;
+                        horizontal-alignment: center;
+                        font-size: (15px * Theme.zoom);
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.hint;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.muted;
+                    }
+                }
+                // One fixed line under the cards: an error, or what to check.
+                Text {
+                    vertical-stretch: 0;
+                    height: (34px * Theme.zoom);
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    text: root.action-error != "" ? root.action-error : root.card-hint;
+                    font-size: (12px * Theme.zoom);
+                    color: root.action-error != "" ? Theme.danger : Theme.muted;
+                }
+                Rectangle { vertical-stretch: 1; }
 
-            if root.rows.length > 0: SlotTable {
-                vertical-stretch: 0;
-                rows: root.rows;
-            }
-
-            if root.flags != "": Text {
-                text: root.flags;
-                font-size: (12px * Theme.zoom);
-                wrap: word-wrap;
-                color: Theme.muted;
+                // Bottom bar: connection details on the left, the group switches on the right.
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: (12px * Theme.zoom);
+                    Rectangle {
+                        width: disclosure.preferred-width;
+                        height: (30px * Theme.zoom);
+                        border-radius: (6px * Theme.zoom);
+                        background: disclosure-touch.has-hover ? Theme.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: "Connection details";
+                        accessible-expandable: true;
+                        accessible-expanded: root.details-open;
+                        accessible-action-default => { root.details-open = !root.details-open; }
+                        disclosure := HorizontalLayout {
+                            padding-left: (6px * Theme.zoom);
+                            padding-right: (8px * Theme.zoom);
+                            spacing: (6px * Theme.zoom);
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                commands: root.details-open ? Icons.chevron-down : Icons.chevron-right;
+                                weight: 2;
+                            }
+                            Text {
+                                text: "Connection details";
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                        }
+                        disclosure-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.details-open = !root.details-open; }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.boxes.length >= 2: Pill {
+                        text: "Hold Ctrl to cross";
+                        on <=> root.ctrl-required;
+                        toggled(on) => { root.set-ctrl(on); }
+                    }
+                    if root.boxes.length >= 2: Pill {
+                        text: "Keyboard follows mouse";
+                        on <=> root.keyboard-link;
+                        toggled(on) => { root.set-kb-link(on); }
+                    }
+                }
+                if root.details-open: VerticalLayout {
+                    vertical-stretch: 0;
+                    padding-left: (28px * Theme.zoom);
+                    padding-top: (8px * Theme.zoom);
+                    spacing: (6px * Theme.zoom);
+                    Cells {
+                        cells: ["Computer", "Slot", "System", "Address", "Status", "Keyboard"];
+                        head: true;
+                    }
+                    for r in root.rows: Cells {
+                        cells: [r.is-us ? "This computer" : r.computer, r.slot, r.system, r.address, r.status, r.keyboard];
+                        dim: r.empty;
+                    }
+                    for p in root.problems: Text {
+                        text: p.message;
+                        wrap: word-wrap;
+                        font-size: (12px * Theme.zoom);
+                        color: Theme.muted;
+                    }
+                }
             }
         }
 
         // ---------------------------------------------------------------- Settings
         if root.page == 1: ScrollView {
-            VerticalLayout {
-                padding: (20px * Theme.zoom);
-                spacing: (12px * Theme.zoom);
-                alignment: start;
-                Heading { text: "Settings"; }
-
-                if root.settings-error != "": Rectangle {
-                    border-radius: (6px * Theme.zoom);
-                    background: Theme.warn-bg;
-                    border-width: (1px * Theme.zoom);
-                    border-color: Theme.warn-border;
-                    VerticalLayout {
-                        padding: (10px * Theme.zoom);
-                        Text { text: root.settings-error; wrap: word-wrap; color: Theme.text; }
+            HorizontalLayout {
+                padding-left: (24px * Theme.zoom);
+                padding-right: (24px * Theme.zoom);
+                alignment: center;
+                VerticalLayout {
+                    max-width: (680px * Theme.zoom);
+                    preferred-width: (680px * Theme.zoom);
+                    padding-top: (12px * Theme.zoom);
+                    padding-bottom: (24px * Theme.zoom);
+                    spacing: (10px * Theme.zoom);
+                    alignment: start;
+                    HorizontalLayout {
+                        alignment: start;
+                        TextButton {
+                            text: "‹ Overview";
+                            font-size: 13px;
+                            clicked => { root.page = 0; }
+                        }
                     }
-                }
-                if root.restart-pending != "": Rectangle {
-                    border-radius: (6px * Theme.zoom);
-                    background: Theme.accent-soft;
-                    border-width: (1px * Theme.zoom);
-                    border-color: Theme.accent;
-                    VerticalLayout {
-                        padding: (10px * Theme.zoom);
+                    Text {
+                        text: "Settings";
+                        font-size: (18px * Theme.zoom);
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+
+                    if root.settings-error != "": Banner { text: root.settings-error; }
+                    if root.restart-pending != "": Rectangle {
+                        border-radius: (6px * Theme.zoom);
+                        background: Theme.accent-soft;
+                        border-width: (1px * Theme.zoom);
+                        border-color: Theme.accent;
                         HorizontalLayout {
+                            padding: (10px * Theme.zoom);
                             spacing: (12px * Theme.zoom);
                             Text {
                                 horizontal-stretch: 1;
@@ -829,315 +1124,324 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
 
-                if !root.cfg.loaded: HorizontalLayout {
-                    spacing: (12px * Theme.zoom);
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.daemon-up ? "Loading settings…" : "linflow is not running, so its settings can't be changed.";
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                    }
-                    if !root.daemon-up: Button {
-                        text: "Start linflow";
-                        primary: true;
-                        clicked => { root.start-daemon(); }
-                    }
-                }
-
-                if root.cfg.loaded: Section { text: "Crossing"; }
-                if root.cfg.loaded: Card {
-                    SettingRow {
-                        label: "Keyboard follows the mouse";
-                        note: "";
-                        info-urgent: true;
-                        info-title: "Changes every computer";
-                        info: "This is a Flow group setting: switching it here also changes it on every other computer in the group.";
-                        Switch {
-                            checked <=> root.keyboard-link;
-                            enabled: root.daemon-up && root.boxes.length >= 2;
-                            toggled => { root.set-kb-link(self.checked); }
-                        }
-                    }
-                    if root.keyboard-link: SettingRow {
-                        label: "Keyboard";
-                        note: "";
-                        info-urgent: true;
-                        info-title: "Changes every computer";
-                        info: "Which keyboard follows the mouse, for every computer. Lists keyboards seen on this computer that are paired with two or more computers.";
-                        ComboBox {
-                            width: (220px * Theme.zoom);
-                            model: root.kb-names;
-                            current-index: root.kb-index;
-                            enabled: root.daemon-up && root.kb-pickable;
-                            selected(v) => {
-                                root.kb-chosen(root.kb-refs[self.current-index]);
-                            }
-                        }
-                    }
-                    SettingRow {
-                        label: "Hold Ctrl to cross";
-                        note: "";
-                        info-urgent: true;
-                        info-title: "Changes every computer";
-                        info: "This is a Flow group setting: switching it here also changes it on every other computer in the group.";
-                        Switch {
-                            checked <=> root.ctrl-required;
-                            enabled: root.daemon-up && root.boxes.length >= 2;
-                            toggled => { root.set-ctrl(self.checked); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Copy/paste and drag-and-drop sharing";
-                        note: "";
-                        info-title: "Off for security";
-                        info: "linflow doesn't share copy/paste or drag-and-drop, and keeps them off for the whole Flow group, so nothing you copy leaves this computer.";
-                        Switch {
-                            checked: false;
-                            enabled: false;
-                        }
-                    }
-                }
-
-                Section { text: "This app"; }
-                Card {
-                    SettingRow {
-                        label: "Theme";
-                        note: "";
-                        ComboBox {
-                            width: (160px * Theme.zoom);
-                            model: ["System", "Light", "Dark"];
-                            current-index: root.theme;
-                            selected(v) => { root.theme-chosen(self.current-index); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Start at login";
-                        note: "";
-                        Switch {
-                            checked <=> root.autostart;
-                            toggled => { root.autostart-toggled(self.checked); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Zoom";
-                        note: "";
-                        ComboBox {
-                            width: (160px * Theme.zoom);
-                            model: root.zoom-labels;
-                            current-index: root.zoom-index;
-                            selected(v) => { root.zoom-chosen(self.current-index); }
-                        }
-                    }
-                }
-
-                if root.cfg.loaded: HorizontalLayout {
-                    alignment: start;
-                    spacing: (8px * Theme.zoom);
-                    Switch {
-                        checked <=> root.show-advanced;
-                    }
-                    Text {
-                        text: "Show advanced settings";
-                        vertical-alignment: center;
-                        color: Theme.muted;
-                    }
-                }
-
-                if root.cfg.loaded && root.show-advanced: Section { text: "Crossing details"; }
-                if root.cfg.loaded && root.show-advanced: Card {
-                    SettingRow {
-                        label: "Mouse can leave this computer";
-                        note: "Off: it stops at this screen's edges. It can still arrive from other computers.";
-                        Switch {
-                            checked <=> root.cfg.flow-out;
-                            toggled => { root.set-bool("policy.flow_out", self.checked); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Cooldown after crossing (ms)";
-                        note: "";
-                        SpinBox {
-                            width: (130px * Theme.zoom);
-                            minimum: 0;
-                            maximum: 60000;
-                            step-size: 100;
-                            value: root.cfg.cooldown-ms;
-                            edited(v) => { root.set-int("flow.cooldown_ms", v); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Retry delay (ms)";
-                        note: "";
-                        SpinBox {
-                            width: (130px * Theme.zoom);
-                            minimum: 0;
-                            maximum: 60000;
-                            step-size: 100;
-                            value: root.cfg.debounce-ms;
-                            edited(v) => { root.set-int("flow.debounce_ms", v); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Edge push";
-                        note: "Needs a restart";
-                        SpinBox {
-                            width: (130px * Theme.zoom);
-                            minimum: 1;
-                            maximum: 1000;
-                            value: root.cfg.edge-pressure;
-                            edited(v) => { root.set-int("flow.edge_pressure", v); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Re-arm distance (px)";
-                        note: "Needs a restart";
-                        SpinBox {
-                            width: (130px * Theme.zoom);
-                            minimum: 0;
-                            maximum: 2000;
-                            value: root.cfg.rearm-px;
-                            edited(v) => { root.set-int("flow.rearm_px", v); }
-                        }
-                    }
-                }
-
-                if root.cfg.loaded && root.show-advanced: Section { text: "Network"; }
-                if root.cfg.loaded && root.show-advanced: Card {
-                    SettingRow {
-                        label: "Network interface";
-                        note: "Needs a restart";
-                        LineEdit {
-                            width: (200px * Theme.zoom);
-                            placeholder-text: "All interfaces";
-                            text: root.cfg.interface;
-                            accepted(t) => { root.set-text("network.interface", t); }
-                            changed has-focus => { if (!self.has-focus) { root.set-text("network.interface", self.text); } }
-                        }
-                    }
-                    SettingRow {
-                        label: "Extra discovery addresses";
-                        note: "For networks that block broadcasts. Needs a restart";
-                        LineEdit {
-                            width: (200px * Theme.zoom);
-                            placeholder-text: "e.g. 192.168.1.20";
-                            text: root.cfg.unicast-targets;
-                            accepted(t) => { root.set-text("network.unicast_targets", t); }
-                            changed has-focus => { if (!self.has-focus) { root.set-text("network.unicast_targets", self.text); } }
-                        }
-                    }
-                }
-
-                if root.cfg.loaded && root.show-advanced: Section { text: "Mouse slot labels"; }
-                if root.cfg.loaded && root.show-advanced: Card {
-                    SettingRow {
-                        label: "Write this computer's name";
-                        note: "";
-                        Switch {
-                            checked <=> root.cfg.write-slot-name;
-                            toggled => { root.set-bool("policy.write_slot_name", self.checked); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Write this computer's OS";
-                        note: "";
-                        Switch {
-                            checked <=> root.cfg.write-slot-os;
-                            toggled => { root.set-bool("policy.write_slot_os", self.checked); }
-                        }
-                    }
-                }
-
-                if root.cfg.loaded && root.show-advanced: Section { text: "Device · needs a restart"; }
-                if root.cfg.loaded && root.show-advanced: Card {
-                    SettingRow {
-                        label: "This computer's Easy-Switch slot";
-                        note: "";
-                        ComboBox {
-                            width: (160px * Theme.zoom);
-                            model: ["Automatic", "1", "2", "3"];
-                            current-index: root.cfg.own-slot + 1;
-                            selected(v) => { root.set-int("own_slot", self.current-index - 1); }
-                        }
-                    }
-                    SettingRow {
-                        label: "Device node";
-                        note: "";
-                        LineEdit {
-                            width: (200px * Theme.zoom);
-                            placeholder-text: "Automatic";
-                            text: root.cfg.hidraw;
-                            accepted(t) => { root.set-text("device.hidraw", t); }
-                            changed has-focus => { if (!self.has-focus) { root.set-text("device.hidraw", self.text); } }
-                        }
-                    }
-                    SettingRow {
-                        label: "Receiver slot";
-                        note: "";
-                        ComboBox {
-                            width: (160px * Theme.zoom);
-                            model: ["Automatic", "1", "2", "3", "4", "5", "6", "Direct"];
-                            current-index: root.cfg.device-index == -1 ? 0 : root.cfg.device-index == 255 ? 7 : root.cfg.device-index;
-                            selected(v) => {
-                                root.set-int("device.device_index",
-                                    self.current-index == 0 ? -1 : self.current-index == 7 ? 255 : self.current-index);
-                            }
-                        }
-                    }
-                }
-
-                if root.show-advanced: Section { text: "Diagnostics"; }
-                if root.show-advanced: Card {
-                    for d in root.details: HorizontalLayout {
-                        spacing: (14px * Theme.zoom);
-                        Text {
-                            width: (130px * Theme.zoom);
-                            text: d.label;
-                            color: Theme.muted;
-                        }
+                    if !root.cfg.loaded: HorizontalLayout {
+                        spacing: (12px * Theme.zoom);
                         Text {
                             horizontal-stretch: 1;
-                            text: d.value;
+                            text: root.daemon-up ? "Loading settings…" : "linflow isn’t running, so its settings can’t be changed.";
+                            color: Theme.muted;
                             wrap: word-wrap;
-                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        if !root.daemon-up: Button {
+                            text: "Start linflow";
+                            primary: true;
+                            clicked => { root.start-daemon(); }
+                        }
+                    }
+
+                    if root.cfg.loaded: Group {
+                        title: "Crossing";
+                        note: "applies to all computers";
+                        SettingRow {
+                            label: "Hold Ctrl to cross";
+                            note: "Stops the pointer slipping across by accident";
+                            Switch {
+                                checked <=> root.ctrl-required;
+                                enabled: root.daemon-up && root.boxes.length >= 2;
+                                toggled => { root.set-ctrl(self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Keyboard follows the mouse";
+                            note: "";
+                            Switch {
+                                checked <=> root.keyboard-link;
+                                enabled: root.daemon-up && root.boxes.length >= 2;
+                                toggled => { root.set-kb-link(self.checked); }
+                            }
+                        }
+                        if root.keyboard-link: SettingRow {
+                            label: "Keyboard";
+                            note: "The keyboard that switches with the mouse";
+                            ComboBox {
+                                width: (220px * Theme.zoom);
+                                model: root.kb-names;
+                                current-index: root.kb-index;
+                                enabled: root.daemon-up && root.kb-pickable;
+                                selected(v) => {
+                                    root.kb-chosen(root.kb-refs[self.current-index]);
+                                }
+                            }
+                        }
+                        SettingRow {
+                            label: "Copy/paste and drag-and-drop";
+                            note: "Kept off for the whole group, so nothing you copy leaves this computer";
+                            last: true;
+                            Text {
+                                text: "Off";
+                                color: Theme.muted;
+                            }
+                        }
+                    }
+
+                    Group {
+                        title: "This app";
+                        note: "";
+                        SettingRow {
+                            label: "Theme";
+                            note: "";
+                            ThemeSwitch {
+                                words: true;
+                                selected: root.theme;
+                                chosen(i) => { root.theme-chosen(i); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Start at login";
+                            note: "";
+                            Switch {
+                                checked <=> root.autostart;
+                                toggled => { root.autostart-toggled(self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Zoom";
+                            note: "";
+                            last: true;
+                            ComboBox {
+                                width: (160px * Theme.zoom);
+                                model: root.zoom-labels;
+                                current-index: root.zoom-index;
+                                selected(v) => { root.zoom-chosen(self.current-index); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        padding-left: (16px * Theme.zoom);
+                        padding-top: (6px * Theme.zoom);
+                        spacing: (8px * Theme.zoom);
+                        Switch {
+                            checked <=> root.show-advanced;
+                        }
+                        Text {
+                            text: "Show advanced settings";
+                            vertical-alignment: center;
+                            color: Theme.muted;
+                        }
+                    }
+
+                    if root.cfg.loaded && root.show-advanced: Group {
+                        title: "Crossing details";
+                        note: "";
+                        SettingRow {
+                            label: "Mouse can leave this computer";
+                            note: "Off: it stops at this screen’s edges. It can still arrive from other computers.";
+                            Switch {
+                                checked <=> root.cfg.flow-out;
+                                toggled => { root.set-bool("policy.flow_out", self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Cooldown after crossing (ms)";
+                            note: "";
+                            SpinBox {
+                                width: (130px * Theme.zoom);
+                                minimum: 0;
+                                maximum: 60000;
+                                step-size: 100;
+                                value: root.cfg.cooldown-ms;
+                                edited(v) => { root.set-int("flow.cooldown_ms", v); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Retry delay (ms)";
+                            note: "";
+                            SpinBox {
+                                width: (130px * Theme.zoom);
+                                minimum: 0;
+                                maximum: 60000;
+                                step-size: 100;
+                                value: root.cfg.debounce-ms;
+                                edited(v) => { root.set-int("flow.debounce_ms", v); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Edge push";
+                            note: "Needs a restart";
+                            SpinBox {
+                                width: (130px * Theme.zoom);
+                                minimum: 1;
+                                maximum: 1000;
+                                value: root.cfg.edge-pressure;
+                                edited(v) => { root.set-int("flow.edge_pressure", v); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Re-arm distance (px)";
+                            note: "Needs a restart";
+                            last: true;
+                            SpinBox {
+                                width: (130px * Theme.zoom);
+                                minimum: 0;
+                                maximum: 2000;
+                                value: root.cfg.rearm-px;
+                                edited(v) => { root.set-int("flow.rearm_px", v); }
+                            }
+                        }
+                    }
+
+                    if root.cfg.loaded && root.show-advanced: Group {
+                        title: "Network";
+                        note: "needs a restart";
+                        SettingRow {
+                            label: "Network interface";
+                            note: "";
+                            LineEdit {
+                                width: (200px * Theme.zoom);
+                                placeholder-text: "All interfaces";
+                                text: root.cfg.interface;
+                                accepted(t) => { root.set-text("network.interface", t); }
+                                changed has-focus => { if (!self.has-focus) { root.set-text("network.interface", self.text); } }
+                            }
+                        }
+                        SettingRow {
+                            label: "Extra discovery addresses";
+                            note: "For networks that block broadcasts";
+                            last: true;
+                            LineEdit {
+                                width: (200px * Theme.zoom);
+                                placeholder-text: "e.g. 192.168.1.20";
+                                text: root.cfg.unicast-targets;
+                                accepted(t) => { root.set-text("network.unicast_targets", t); }
+                                changed has-focus => { if (!self.has-focus) { root.set-text("network.unicast_targets", self.text); } }
+                            }
+                        }
+                    }
+
+                    if root.cfg.loaded && root.show-advanced: Group {
+                        title: "Mouse slot labels";
+                        note: "";
+                        SettingRow {
+                            label: "Write this computer’s name";
+                            note: "";
+                            Switch {
+                                checked <=> root.cfg.write-slot-name;
+                                toggled => { root.set-bool("policy.write_slot_name", self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Write this computer’s OS";
+                            note: "";
+                            last: true;
+                            Switch {
+                                checked <=> root.cfg.write-slot-os;
+                                toggled => { root.set-bool("policy.write_slot_os", self.checked); }
+                            }
+                        }
+                    }
+
+                    if root.cfg.loaded && root.show-advanced: Group {
+                        title: "Device";
+                        note: "needs a restart";
+                        SettingRow {
+                            label: "This computer’s Easy-Switch slot";
+                            note: "";
+                            ComboBox {
+                                width: (160px * Theme.zoom);
+                                model: ["Automatic", "1", "2", "3"];
+                                current-index: root.cfg.own-slot + 1;
+                                selected(v) => { root.set-int("own_slot", self.current-index - 1); }
+                            }
+                        }
+                        SettingRow {
+                            label: "Device node";
+                            note: "";
+                            LineEdit {
+                                width: (200px * Theme.zoom);
+                                placeholder-text: "Automatic";
+                                text: root.cfg.hidraw;
+                                accepted(t) => { root.set-text("device.hidraw", t); }
+                                changed has-focus => { if (!self.has-focus) { root.set-text("device.hidraw", self.text); } }
+                            }
+                        }
+                        SettingRow {
+                            label: "Receiver slot";
+                            note: "";
+                            last: true;
+                            ComboBox {
+                                width: (160px * Theme.zoom);
+                                model: ["Automatic", "1", "2", "3", "4", "5", "6", "Direct"];
+                                current-index: root.cfg.device-index == -1 ? 0 : root.cfg.device-index == 255 ? 7 : root.cfg.device-index;
+                                selected(v) => {
+                                    root.set-int("device.device_index",
+                                        self.current-index == 0 ? -1 : self.current-index == 7 ? 255 : self.current-index);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.show-advanced: Group {
+                        title: "Diagnostics";
+                        note: "";
+                        VerticalLayout {
+                            padding: (16px * Theme.zoom);
+                            spacing: (8px * Theme.zoom);
+                            for d in root.details: HorizontalLayout {
+                                spacing: (14px * Theme.zoom);
+                                Text {
+                                    width: (130px * Theme.zoom);
+                                    text: d.label;
+                                    color: Theme.muted;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: d.value;
+                                    wrap: word-wrap;
+                                    color: Theme.text;
+                                }
+                            }
                         }
                     }
                 }
-
             }
         }
     }
+
     if root.confirm-remove: Rectangle {
-        background: #00000060;
+        background: Theme.scrim;
         TouchArea { } // swallow clicks behind the dialog
         Rectangle {
-            width: min(parent.width - (40px * Theme.zoom), (440px * Theme.zoom));
+            width: min(parent.width - (40px * Theme.zoom), (420px * Theme.zoom));
             height: confirm-body.preferred-height;
             border-radius: (10px * Theme.zoom);
-            border-width: (1px * Theme.zoom);
-            border-color: Theme.warn-border;
-            background: Theme.panel;
-            drop-shadow-blur: (16px * Theme.zoom);
-            drop-shadow-color: #00000050;
+            background: Theme.surface;
+            drop-shadow-blur: (24px * Theme.zoom);
+            drop-shadow-color: #0000004d;
+            accessible-role: groupbox;
+            accessible-label: "Remove from Flow";
             confirm-body := VerticalLayout {
-                padding: (18px * Theme.zoom);
+                padding: (24px * Theme.zoom);
                 spacing: (10px * Theme.zoom);
                 Text {
                     text: root.remove-target-is-us ? "Remove this computer from Flow?" : "Remove " + root.remove-target + " from Flow?";
                     font-weight: 600;
                     font-size: (15px * Theme.zoom);
+                    wrap: word-wrap;
                     color: Theme.text;
                 }
                 Text {
                     text: root.remove-other-offline
-                        ? root.remove-other + " is offline, so it can't be told. linflow forgets it here; it keeps listing this computer until you remove it in Options+ there. To use Flow again, add a computer again."
-                        : "This ends the Flow group of this computer and " + root.remove-other + ", on both computers. The mouse stays where it is. To use Flow again, add a computer again.";
+                        ? root.remove-other + " is offline, so it can’t be told. linflow forgets it here; it keeps listing this computer until you remove it in Options+ there. To use Flow again, add a computer again."
+                        : "This ends the Flow group of this computer and " + root.remove-other + ", on both computers. To use Flow again, add a computer again.";
                     wrap: word-wrap;
                     color: Theme.muted;
                 }
                 HorizontalLayout {
+                    padding-top: (10px * Theme.zoom);
                     alignment: end;
                     spacing: (8px * Theme.zoom);
                     Button {
@@ -1152,33 +1456,6 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-            }
-        }
-    }
-    if Tip.shown: Rectangle {
-        width: (280px * Theme.zoom);
-        height: tip-body.preferred-height;
-        x: max(0px, min(Tip.x, root.width) - self.width);
-        y: min(Tip.y + (6px * Theme.zoom), root.height - self.height);
-        border-radius: (8px * Theme.zoom);
-        border-width: (1px * Theme.zoom);
-        border-color: Tip.urgent ? Theme.warn-border : Theme.border;
-        background: Theme.panel;
-        drop-shadow-blur: (12px * Theme.zoom);
-        drop-shadow-color: #00000040;
-        tip-body := VerticalLayout {
-            padding: (12px * Theme.zoom);
-            spacing: (4px * Theme.zoom);
-            Text {
-                text: Tip.title;
-                font-weight: 600;
-                color: Theme.text;
-            }
-            Text {
-                text: Tip.text;
-                font-size: (12px * Theme.zoom);
-                wrap: word-wrap;
-                color: Theme.muted;
             }
         }
     }

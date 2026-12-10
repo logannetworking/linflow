@@ -142,6 +142,8 @@ impl Shooter {
         self.ui.set_page(0);
         self.ui.set_confirm_remove(false);
         self.ui.set_adding_left(0);
+        self.ui.set_add_failed(false);
+        self.ui.set_details_open(false);
         self.ui.set_show_advanced(false);
         self.ui.set_action_error("".into());
         self.ui.set_restart_pending("".into());
@@ -253,7 +255,10 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
             message: format!("Connection to {PEER} failed: connection refused"),
         });
         s.state(Some(&st));
-        s.render(&format!("06-peer-offline-problem-{suffix}"))?;
+        s.render(&format!("06-peer-offline-{suffix}"))?;
+        s.ui.set_details_open(true);
+        s.render(&format!("06b-peer-offline-details-{suffix}"))?;
+        s.ui.set_details_open(false);
 
         s.state(Some(&Status::starting(US)));
         s.render(&format!("07-starting-{suffix}"))?;
@@ -265,6 +270,9 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
         s.ui.set_adding_left(87);
         s.render(&format!("09-adding-{suffix}"))?;
         s.ui.set_adding_left(0);
+        s.ui.set_add_failed(true);
+        s.render(&format!("09b-add-nothing-found-{suffix}"))?;
+        s.ui.set_add_failed(false);
 
         s.ui.set_page(1);
         s.render(&format!("10-settings-{suffix}"))?;
