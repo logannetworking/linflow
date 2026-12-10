@@ -200,6 +200,9 @@ struct Daemon {
     other_device_hits: BTreeMap<String, (u32, Instant)>,
     /// After we push an arrangement edit (§5.6.4): log every packet peers send until then.
     capture_until: Option<Instant>,
+    /// A peer we just pushed a removal to, while its session stays open
+    /// (`policy.removal_close_delay_ms`): its packets are logged and not acted on.
+    removing: Option<String>,
     /// Peers whose current session they dialed (§8.5 [OPEN]): every packet is logged.
     incoming: HashSet<String>,
     /// Where accepted connections go; `listening` once session::listen is running.
@@ -343,6 +346,7 @@ pub async fn run(cfg: Config, cfg_path: PathBuf) -> anyhow::Result<Exit> {
         other_device: BTreeMap::new(),
         other_device_hits: BTreeMap::new(),
         capture_until: None,
+        removing: None,
         incoming: HashSet::new(),
         hello_tx,
         listening: false,
@@ -784,6 +788,9 @@ impl Daemon {
                 }
                 self.sessions.remove(host);
                 self.incoming.remove(host);
+                if self.removing.as_deref() == Some(host) {
+                    self.removing = None;
+                }
                 self.core.on_session_down(host, Instant::now());
             }
             SessEvent::Packet(p) => self.on_packet(host, p).await,
@@ -867,7 +874,24 @@ impl Daemon {
             }
             dbus::Command::RemoveComputer { host_id, reply } => {
                 let answer = match self.core.remove_computer(&host_id) {
-                    Ok(acts) => {
+                    Ok(mut acts) => {
+                        let delay = self.core.cfg.policy.removal_close_delay_ms;
+                        let pushed_to = acts.iter().find_map(|a| match a {
+                            Action::PushSettings { host, .. } => Some(host.clone()),
+                            _ => None,
+                        });
+                        if let (Some(peer), true) = (pushed_to, delay > 0) {
+                            // Hold the close back and listen (§8.8 [OPEN]).
+                            acts.retain(|a| !matches!(a, Action::Close { host } if *host == peer));
+                            if let Some(tx) = self.sessions.get(&peer).cloned() {
+                                info!(%peer, delay_ms = delay, "removal pushed: listening before closing (§8.8 [OPEN])");
+                                self.removing = Some(peer);
+                                tokio::spawn(async move {
+                                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                                    let _ = tx.send(SessCmd::Close);
+                                });
+                            }
+                        }
                         self.exec(acts).await;
                         self.publish();
                         Ok(())
@@ -921,6 +945,14 @@ impl Daemon {
     }
 
     async fn on_packet(&mut self, host: &str, p: SessionPacket) {
+        if self.removing.as_deref() == Some(host) {
+            if matches!(p, SessionPacket::Heartbeat(_)) {
+                debug!(peer = %host, "after removal: heartbeat");
+            } else {
+                info!(peer = %host, packet = %summarize(&p), "after removal: received (§8.8 [OPEN]; not acted on)");
+            }
+            return;
+        }
         let capturing = self.capture_until.is_some_and(|t| Instant::now() < t);
         if capturing && !matches!(p, SessionPacket::Heartbeat(_)) {
             info!(peer = %host, packet = %summarize(&p), "post-push capture (§5.6.4 [OPEN])");

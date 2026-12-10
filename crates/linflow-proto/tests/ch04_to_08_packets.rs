@@ -449,3 +449,22 @@ fn sec_8_8_removal_form_matches_vector() {
     // Not defined for anything but exactly two named hosts (§8.8 [OPEN]).
     assert!(removed.removal_form().is_none());
 }
+
+/// §8.8 [CONFIRMED: live interop]: the header-reset removal variant changes only the header
+/// fields named there.
+#[test]
+fn sec_8_8_removal_header_reset_variant() {
+    let present =
+        Arrangement::decode_body_bytes(&tv::bytes(&["ch8_lifecycle", "present"])).unwrap();
+    let plain = present.removal_form().unwrap();
+    let reset = plain.clone().with_removal_header_reset();
+    assert_eq!(reset.keyboard_link, 0);
+    assert_eq!(
+        (reset.keyboard_id, reset.keyboard_serial),
+        (0xFFFF_FFFF, 0xFFFF_FFFF)
+    );
+    assert_eq!((reset.copy_paste, reset.drag_drop), (1, 1));
+    assert_eq!(reset.slots, plain.slots);
+    assert_eq!(reset.counter, plain.counter);
+    assert!(!reset.contains("hostL") && !reset.contains("hostA"));
+}

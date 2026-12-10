@@ -336,6 +336,18 @@ impl Arrangement {
             .collect()
     }
 
+    /// The header changes some removing peers add to the removal form (§8.8 [CONFIRMED: live
+    /// interop]): `keyboard_link` 0, keyboard id and serial 0xFFFFFFFF, `copy_paste` and
+    /// `drag_drop` 1. They describe a dissolved group; no host acts on them.
+    pub fn with_removal_header_reset(mut self) -> Self {
+        self.keyboard_link = 0;
+        self.keyboard_id = UNSET_CHANNEL;
+        self.keyboard_serial = UNSET_CHANNEL;
+        self.copy_paste = 1;
+        self.drag_drop = 1;
+        self
+    }
+
     /// The two-host removal form (§8.8 [CONFIRMED: decrypted capture]): every named record's
     /// `host_id` becomes `"--remove-from-flow"` and its `keyboard_channel` UNSET; `channel`,
     /// `enabled`, the empty record and the header stay. Counter + 1. Pushed by the computer on

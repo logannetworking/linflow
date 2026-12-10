@@ -147,6 +147,22 @@ pub struct PolicyConfig {
     /// Write this host's OS type and kernel version to its device slot (0x1815 fn 8, §7.6.3;
     /// visible effect [OPEN]).
     pub write_slot_os: bool,
+    /// Removal form we push (§8.8): "plain" (the spec vector) or "reset" (also resets the
+    /// keyboard and sharing header fields, as some native removing peers do). Which one a
+    /// native receiver acts on is [OPEN].
+    pub removal_form: RemovalForm,
+    /// Keep the session open this long after pushing a removal, logging every packet the peer
+    /// sends and acting on none (§8.8 [OPEN]: how a native receiver answers). 0 = close at
+    /// once, as the native removing peer was seen to.
+    pub removal_close_delay_ms: u64,
+}
+
+/// See [`PolicyConfig::removal_form`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RemovalForm {
+    Plain,
+    Reset,
 }
 
 /// See [`PolicyConfig::shorter_slot_name`].
@@ -176,6 +192,8 @@ impl Default for PolicyConfig {
             shorter_slot_name: ShorterSlotName::Write,
             assert_keyboard_channel: true,
             write_slot_os: true,
+            removal_form: RemovalForm::Plain,
+            removal_close_delay_ms: 0,
         }
     }
 }

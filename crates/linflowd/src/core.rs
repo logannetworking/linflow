@@ -743,10 +743,13 @@ impl Core {
         if !named.contains(&host) {
             return Err(format!("{host} is not in the arrangement"));
         }
-        let next = a.removal_form().ok_or(
+        let mut next = a.removal_form().ok_or(
             "removing a computer from a group of three or more isn't supported yet; \
              remove it in Options+ on another computer",
         )?;
+        if self.cfg.policy.removal_form == crate::config::RemovalForm::Reset {
+            next = next.with_removal_header_reset();
+        }
         let other = named
             .iter()
             .find(|h| **h != self.host_id)
