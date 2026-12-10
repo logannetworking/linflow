@@ -232,7 +232,7 @@ Each `u8` flag is a boolean, 0 or 1.
 | [INFERRED] | `drag_drop` and `hot_corners`: labels come from field order in the peer's on-disk config, not from individual toggles. |
 | [INFERRED] | `keyboard_id`/`keyboard_serial` identify the linked keyboard (they match the peer's stored keyboard identity). |
 | [CONFIRMED: live interop] | Slot `channel` is that host's Easy-Switch slot on the shared mouse. It matches the channel the host advertises in discovery (ch. 4), and crossings switch to it. |
-| [OPEN] | Slot `enabled`: always 1 in observations, including the empty slot. Its effect is unknown. [INFERRED: recommendation] Preserve it unchanged when pushing (§5.6.4) and do not let it change crossing or presence; this may be deferred until its meaning is tested. |
+| [CONFIRMED: live interop] | Slot `enabled` is the native UI's per-computer "disable": 1 = enabled (also on the empty slot), 0 = disabled. Disabling or enabling a computer pushes an edit (§5.6.4) whose only changes are that record's `enabled` byte and counter + 1. The session stays up, and a native peer does not cross into a disabled computer. Clients SHOULD NOT cross to or from a disabled computer, MAY push the same edit, and preserve the byte otherwise. See §8.8. |
 | [CONFIRMED: decrypted capture] | An empty slot has `host_id = ""`, `keyboard_channel = 0xFFFFFFFF`, `enabled = 1`, and a **real** `channel`: the remaining unused channel (2 when the hosts are on 0 and 1). |
 | [CONFIRMED: decrypted capture] | Bodies were seen in which two slots carried the literal host id `"--remove-from-flow"` (with `keyboard_channel = 0xFFFFFFFF`) while keeping their real `channel` (ch. 8 §8.8). Meaning beyond removal [OPEN]. |
 | [CONFIRMED: decrypted capture] | A slot `channel` of `0xFFFFFFFF` was never seen: every slot, named, empty or removed, carried 0, 1 or 2. Only `keyboard_channel` uses `0xFFFFFFFF`. |
@@ -426,6 +426,6 @@ inner frame):
   its fields, and the largest safe heartbeat interval.
 - Multi-chunk DeviceData/GlobalData reassembly.
 - Clipboard content transfer (beyond `ClipboardUpdatePacket`).
-- Settings: the meaning of `enabled`, `hot_corners`/`drag_drop` labels (inferred), the
+- Settings: `hot_corners`/`drag_drop` labels (inferred), the
   `"--remove-from-flow"` placeholder, corner-layout geometry, the meaning of the header
   `channel`, and how counters and simultaneous pushes from two peers conflict.

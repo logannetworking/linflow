@@ -246,6 +246,12 @@ and also `keyboard_link` = 0, keyboard id and serial = 0xFFFFFFFF/0xFFFFFFFF, an
 until the user re-enabled it in its UI. (The synthetic "removed" vector below keeps the header fields
 unchanged; receivers must not depend on either form.)
 
+Client as the removing peer (two-host form): push the removal form above, then leave the close
+to the other peer for a few seconds, and close only if it hasn't. [CONFIRMED: live interop] A
+native receiver closed the session itself about 0.3 s after the push, without sending anything
+back, and dropped the client from its group. When the client closed at once after the push, the
+native peer kept the client listed, shown as disconnected.
+
 Client rule:
 
 - Track "present" per session: some peer record's `host_id` equals this client's host id
@@ -262,9 +268,9 @@ Client rule:
 - Removal while disconnected: the test client missed it and kept redialing. [INFERRED: a client
   that persisted "seen self" (§8.2) can treat "absent from the first SettingsPacket after an
   earlier session where it was present" as removal] [OPEN: not tested]
-- The peer record's `enabled` byte ("disable" in the native UI) is not removal. [OPEN: its
-  effect on sessions and flow] [INFERRED: recommendation] Ignore it for presence and crossing,
-  and preserve it when pushing; handling it may be deferred.
+- The peer record's `enabled` byte ("disable" in the native UI) is not removal: the record
+  and the session stay. [CONFIRMED: live interop] It stops crossing into that computer (ch. 5
+  §5.6.1); the client counts the record for presence as usual.
 
 Vectors (synthetic SettingsPacket **bodies**, layout per ch. 5; devid `0x00021234`, serial
 `0xDEADBEEF`, header channel 1, keyboard id `0x00024321`/`0xCAFEBABE`, client `"hostL"` on
@@ -329,6 +335,6 @@ removed (counter 8):
 - [OPEN] Live confirmation of the lower-channel dial rule (a client on a slot above a native
   peer being dialed), the same rule on other platforms, and a Linux responder role (§8.5).
 - [OPEN] Removal form in three-host arrangements; detecting removal while offline (§8.8).
-- [OPEN] Effect of the peer `enabled` byte (§8.8).
+- [OPEN] Whether a disabled native peer still crosses out to other computers (§5.6.1).
 - [OPEN] Cause of the UNSET-then-filled `keyboard_channel` at session start (§8.6).
 - [OPEN] A client-side way to clear duplicate same-slot entries on a native peer (§8.9).

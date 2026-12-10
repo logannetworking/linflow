@@ -46,7 +46,7 @@ const CAPTURE_WINDOW: Duration = Duration::from_secs(10);
 /// One-line description of a session packet for the post-push capture. Clipboard contents are
 /// never included.
 /// Every field of an arrangement that matters for interop logs, `enabled` included
-/// (§8.8 [OPEN]).
+/// (§5.6.1).
 fn summarize_settings(a: &Arrangement) -> String {
     let hosts: Vec<String> = a
         .slots
@@ -975,7 +975,7 @@ impl Daemon {
             if matches!(p, SessionPacket::Heartbeat(_)) {
                 debug!(peer = %host, "after removal: heartbeat");
             } else {
-                info!(peer = %host, packet = %summarize(&p), "after removal: received (§8.8 [OPEN]; not acted on)");
+                info!(peer = %host, packet = %summarize(&p), "after removal: received (§8.8; not acted on)");
             }
             return;
         }
@@ -999,7 +999,7 @@ impl Daemon {
                     }
                     DeviceInner::Settings(a) => {
                         info!(peer = %host, counter = a.counter, layout = %a.layout, "arrangement received");
-                        // Full records, `enabled` included (its meaning is §8.8 [OPEN]).
+                        // Full records, `enabled` included (§5.6.1).
                         info!(peer = %host, records = %summarize_settings(&a), "arrangement records");
                         let acts = self.core.on_settings(host, &a);
                         self.exec(acts).await;

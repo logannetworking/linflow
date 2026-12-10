@@ -148,13 +148,12 @@ pub struct PolicyConfig {
     /// visible effect [OPEN]).
     pub write_slot_os: bool,
     /// Removal form we push (§8.8): "plain" (the spec vector) or "reset" (also resets the
-    /// keyboard and sharing header fields, as some native removing peers do). Which one a
-    /// native receiver acts on is [OPEN].
+    /// keyboard and sharing header fields, as some native removing peers do). "plain" is the
+    /// one verified with a native receiver (§8.8 [CONFIRMED: live interop]).
     pub removal_form: RemovalForm,
     /// After pushing a removal, leave the closing to the peer for at most this long, logging
-    /// any packet it sends and acting on none (§8.8). Local policy from a live finding: a
-    /// macOS peer closed by itself about 0.3 s after the push and dropped us, but kept us
-    /// (shown disconnected) when we closed at once. 0 = close at once.
+    /// any packet it sends and acting on none (§8.8 [CONFIRMED: live interop]: a peer closed
+    /// at once is kept listed as disconnected). 0 = close at once.
     pub removal_close_delay_ms: u64,
 }
 

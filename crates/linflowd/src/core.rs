@@ -734,7 +734,7 @@ impl Core {
     /// the peer `policy.removal_close_delay_ms` to close it itself). The other computer
     /// is re-added only through a new add round, like a host that removed us (local policy).
     /// If it is offline nothing can reach it: forget it locally, and it keeps listing this
-    /// computer until the user removes it there (§8.7; a late removal push is §8.8 [OPEN]).
+    /// computer until the user removes it there (§8.7).
     pub fn remove_computer(&mut self, host: &str) -> Result<Vec<Action>, String> {
         let a = self
             .state
@@ -785,7 +785,7 @@ impl Core {
             return Err(format!("{host} is not in the arrangement"));
         }
         let next = a.with_enabled(host, on).ok_or("already set that way")?;
-        info!(%host, on, counter = next.counter, "pushing enabled (§5.6.1 [OPEN])");
+        info!(%host, on, counter = next.counter, "pushing enabled (§5.6.1)");
         self.push_edit(next)
     }
 

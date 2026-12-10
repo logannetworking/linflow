@@ -31,9 +31,8 @@ impl Slot {
         !self.host_id.is_empty() && self.host_id != REMOVED_HOST_ID
     }
 
-    /// The `enabled` byte (§5.6.1). Its meaning is [OPEN] in the spec. Live 2026-12-09 (local
-    /// finding): "disable" in a native peer's UI sets it to 0, and that peer then won't cross
-    /// into the disabled computer.
+    /// The `enabled` byte: 0 = the computer is disabled, no crossing into it (§5.6.1
+    /// [CONFIRMED: live interop]).
     pub fn enabled(&self) -> bool {
         self.enabled != 0
     }
@@ -342,9 +341,9 @@ impl Arrangement {
         Some(next)
     }
 
-    /// `host_id`'s record with `enabled` set to `on`, counter + 1: the only change a native
-    /// peer's "disable"/"enable" was seen to make (live 2026-12-09, local finding; `enabled`
-    /// is §5.6.1 [OPEN]). `None` if `host_id` is not named or already set that way.
+    /// `host_id`'s record with `enabled` set to `on`, counter + 1: the disable/enable edit
+    /// (§5.6.1 [CONFIRMED: live interop]). `None` if `host_id` is not named or already set
+    /// that way.
     pub fn with_enabled(&self, host_id: &str, on: bool) -> Option<Self> {
         let i = self.locate(host_id).index()?;
         let flag = u8::from(on);

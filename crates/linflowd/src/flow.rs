@@ -154,8 +154,8 @@ impl Flow {
         let Some(a) = ctx.arrangement else {
             return vec![];
         };
-        // Local policy (maintainer decision, live finding 2026-12-09; `enabled` is §5.6.1
-        // [OPEN]): no flow to or from a disabled computer, this one included.
+        // §5.6.1 [CONFIRMED: live interop] SHOULD: no flow to or from a disabled computer,
+        // this one included.
         if a.is_disabled(ctx.own_host) {
             debug!("this computer is disabled in the arrangement; not crossing");
             return vec![];

@@ -132,7 +132,7 @@ pub struct SlotStatus {
     pub channel: u32,
     /// [`UNSET`] if none.
     pub keyboard_channel: u32,
-    /// False when disabled in a peer's UI (`enabled` byte, spec §5.6.1): no flow to or from it.
+    /// False when disabled (`enabled` byte, spec §5.6.1): no flow to or from it.
     pub enabled: bool,
 }
 
