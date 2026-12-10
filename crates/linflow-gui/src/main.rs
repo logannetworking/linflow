@@ -137,6 +137,9 @@ fn online_peers(v: &View) -> i32 {
 fn apply(w: &MainWindow, v: &View) {
     w.set_daemon_up(v.glance != Glance::DaemonDown);
     let online = online_peers(v);
+    if online > w.get_online_now() {
+        w.set_action_error("".into()); // a computer came back: an earlier failure is stale
+    }
     w.set_online_now(online);
     if w.get_adding_left() > 0 && online > w.get_adding_base() {
         w.set_adding_left(0); // found one: the daemon has left add mode too

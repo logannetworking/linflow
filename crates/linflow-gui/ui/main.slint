@@ -831,7 +831,14 @@ export component MainWindow inherits Window {
     callback theme-chosen(int);
     // Drag to rearrange: box `index` was dropped (dx, dy) from its place, in 100 %-zoom px.
     callback box-dropped(int, float, float);
-    in property <string> action-error;
+    in-out property <string> action-error;
+    // An error from the last action fades after a while; a new one restarts the clock.
+    changed action-error => { if (self.action-error != "") { error-timer.restart(); } }
+    error-timer := Timer {
+        interval: 8s;
+        running: false;
+        triggered => { root.action-error = ""; self.stop(); }
+    }
     // Can boxes be dragged: two or more, and a layout whose geometry is known (§5.6.2).
     in property <bool> can-rearrange;
     in-out property <bool> ctrl-required;
