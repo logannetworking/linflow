@@ -641,7 +641,7 @@ component ArrangementArea inherits Rectangle {
     callback add-cancel();
     property <length> bw: (200px * Theme.zoom);
     property <length> bh: (112px * Theme.zoom);
-    property <length> gap: (40px * Theme.zoom);
+    property <length> gap: (56px * Theme.zoom);
     property <bool> extra: root.adding-left > 0 || root.add-failed;
     property <int> n: boxes.length + (root.extra ? 1 : 0);
     property <length> total-w: vertical ? bw : n * bw + (n - 1) * gap;
@@ -807,7 +807,7 @@ export component MainWindow inherits Window {
     icon: @image-url("../../../dist/icons/io.github.logannetworking.Linflow.svg");
     preferred-width: (940px * Theme.zoom);
     preferred-height: (680px * Theme.zoom);
-    min-width: (680px * Theme.zoom);
+    min-width: (768px * Theme.zoom);
     min-height: (500px * Theme.zoom);
     background: Theme.window;
     default-font-size: (13px * Theme.zoom);
@@ -1019,8 +1019,8 @@ export component MainWindow inherits Window {
             padding-right: (24px * Theme.zoom);
             alignment: center;
             VerticalLayout {
-                max-width: (680px * Theme.zoom);
-                preferred-width: (680px * Theme.zoom);
+                max-width: (720px * Theme.zoom);
+                preferred-width: (720px * Theme.zoom);
                 padding-bottom: (16px * Theme.zoom);
                 // The cards stay put whatever opens below them.
                 Rectangle {
