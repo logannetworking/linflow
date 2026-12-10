@@ -132,6 +132,8 @@ pub struct SlotStatus {
     pub channel: u32,
     /// [`UNSET`] if none.
     pub keyboard_channel: u32,
+    /// False when disabled in a peer's UI (`enabled` byte, spec §5.6.1): no flow to or from it.
+    pub enabled: bool,
 }
 
 /// The last arrangement received or pushed (spec §5.6). Read-only (§5.6.4).
@@ -488,7 +490,7 @@ mod tests {
     fn signatures() {
         assert_eq!(DeviceStatus::SIGNATURE.to_string(), "(bsy)");
         assert_eq!(PeerStatus::SIGNATURE.to_string(), "(susbsbs)");
-        assert_eq!(ArrangementStatus::SIGNATURE.to_string(), "(bsua(suu)bbbb)");
+        assert_eq!(ArrangementStatus::SIGNATURE.to_string(), "(bsua(suub)bbbb)");
         assert_eq!(Problem::SIGNATURE.to_string(), "(ssss)");
         assert_eq!(DeviceSlot::SIGNATURE.to_string(), "(ybsyyqq)");
     }

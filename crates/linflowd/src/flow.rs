@@ -154,9 +154,19 @@ impl Flow {
         let Some(a) = ctx.arrangement else {
             return vec![];
         };
+        // Local policy (maintainer decision, live finding 2026-12-09; `enabled` is §5.6.1
+        // [OPEN]): no flow to or from a disabled computer, this one included.
+        if a.is_disabled(ctx.own_host) {
+            debug!("this computer is disabled in the arrangement; not crossing");
+            return vec![];
+        }
         let Some(peer) = a.peer_behind(ctx.own_host, edge) else {
             return vec![];
         };
+        if !peer.enabled() {
+            debug!(peer = %peer.host_id, "peer behind edge is disabled; not crossing");
+            return vec![];
+        }
         if a.ctrl_required() && ctx.ctrl_held != Some(true) {
             return vec![];
         }
@@ -251,6 +261,30 @@ mod tests {
             position: f32::NAN,
         };
         assert_eq!(g.on_initiate_flow("hostA", &bad, Some(0), now).len(), 1);
+    }
+
+    /// No flow out to a disabled peer, nor from this computer while it is disabled.
+    #[test]
+    fn disabled_computers_are_not_crossed_to_or_from() {
+        let present = |_: &str| true;
+        let now = Instant::now();
+        for host in ["hostA", "hostB"] {
+            let mut a = arrangement();
+            let i = a.locate(host).index().unwrap();
+            a.slots[i].enabled = 0;
+            let mut f = flow();
+            f.on_local_device_activity();
+            assert!(
+                f.on_edge_hit(Edge::Right, 0.5, &ctx(&a, &present), now)
+                    .is_empty(),
+                "{host} disabled"
+            );
+            a.slots[i].enabled = 1;
+            assert!(
+                !f.on_edge_hit(Edge::Right, 0.5, &ctx(&a, &present), now)
+                    .is_empty()
+            );
+        }
     }
 
     #[test]

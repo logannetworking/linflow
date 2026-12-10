@@ -31,6 +31,13 @@ impl Slot {
         !self.host_id.is_empty() && self.host_id != REMOVED_HOST_ID
     }
 
+    /// The `enabled` byte (§5.6.1). Its meaning is [OPEN] in the spec. Live 2026-12-09 (local
+    /// finding): "disable" in a native peer's UI sets it to 0, and that peer then won't cross
+    /// into the disabled computer.
+    pub fn enabled(&self) -> bool {
+        self.enabled != 0
+    }
+
     pub fn keyboard_channel(&self) -> Option<u32> {
         (self.keyboard_channel != UNSET_CHANNEL).then_some(self.keyboard_channel)
     }
@@ -212,6 +219,14 @@ impl Arrangement {
             (Some(i), None) => Located::At(i),
             (Some(i), Some(_)) => Located::Conflict(i),
         }
+    }
+
+    /// `host_id` names a disabled record (see [`Slot::enabled`]).
+    pub fn is_disabled(&self, host_id: &str) -> bool {
+        self.locate(host_id)
+            .index()
+            .and_then(|i| self.slots.get(i))
+            .is_some_and(|s| !s.enabled())
     }
 
     /// Presence for removal tracking (§8.8).

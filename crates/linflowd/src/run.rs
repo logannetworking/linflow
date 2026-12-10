@@ -1046,6 +1046,12 @@ impl Daemon {
 
     async fn on_initiate_flow(&mut self, host: &str, f: &InitiateFlow) {
         info!(peer = %host, edge = f.edge, position = f.position, "flow in");
+        if let Some(a) = self.core.state.arrangement()
+            && (a.is_disabled(host) || a.is_disabled(&self.core.host_id))
+        {
+            // The peer has already switched the device here; refusing would strand the pointer.
+            warn!(peer = %host, "flow in while it or this computer is disabled; accepted (the mouse is already here)");
+        }
         if self.nb_hosts.is_none() {
             self.bind_now.notify_one(); // the mouse just arrived: bind it now
         }

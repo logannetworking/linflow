@@ -12,6 +12,7 @@ only to say what linflow works with.
 
 - Join an existing Flow group, or add this computer from linflow itself; remove it again
   from linflow or from Options+
+- A computer disabled in Options+ shows as disabled; the mouse does not cross to or from it
 - Cross screen edges in both directions, with a linked keyboard following the mouse
 - Choose the linked keyboard, rearrange computers and set "hold Ctrl to cross"; changes are
   shared with the other computers

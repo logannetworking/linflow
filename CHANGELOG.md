@@ -16,6 +16,7 @@ First release.
 
 - Join an existing Flow group, or add this computer from linflow.
 - Remove from Flow, from linflow, in a group of two computers.
+- A computer disabled in Options+ shows as disabled, and the mouse does not cross to or from it.
 - Cross screen edges in both directions; the linked keyboard follows the mouse.
 - Shared group settings, synced with Options+: arrangement (order and layout), hold Ctrl to
   cross, keyboard link and the linked keyboard.

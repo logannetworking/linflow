@@ -308,6 +308,7 @@ impl View {
                 let p = peer(&x.host_id);
                 let online = is_us || p.is_some_and(|p| p.present);
                 let status = match (is_us, has_mouse) {
+                    _ if !x.enabled => "Disabled · no crossing".to_owned(),
                     (true, true) => "Mouse here · this computer".to_owned(),
                     (true, false) => "This computer".to_owned(),
                     (false, true) => "Mouse here".to_owned(),
@@ -545,16 +546,19 @@ mod tests {
                     host_id: "peer-b".to_owned(),
                     channel: 1,
                     keyboard_channel: 1,
+                    enabled: true,
                 },
                 SlotStatus {
                     host_id: "linux-a".to_owned(),
                     channel: 0,
                     keyboard_channel: 0,
+                    enabled: true,
                 },
                 SlotStatus {
                     host_id: String::new(),
                     channel: 2,
                     keyboard_channel: UNSET,
+                    enabled: true,
                 },
             ],
             copy_paste: false,
@@ -673,6 +677,14 @@ mod tests {
         assert!(!v.vertical);
         assert!(v.can_rearrange);
         assert_eq!(v.remove_other.as_deref(), Some("peer-b"));
+    }
+
+    #[test]
+    fn disabled_computer_says_so() {
+        let mut s = configured("linux-a");
+        s.arrangement.slots[0].enabled = false; // peer-b
+        let v = View::from_status(Some(&s));
+        assert_eq!(v.boxes[0].status, "Disabled · no crossing");
     }
 
     #[test]

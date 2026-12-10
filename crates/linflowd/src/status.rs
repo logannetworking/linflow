@@ -80,6 +80,7 @@ pub fn build(i: &Inputs) -> Status {
                     },
                     channel: s.channel,
                     keyboard_channel: s.keyboard_channel,
+                    enabled: s.enabled(),
                 })
                 .collect(),
             copy_paste: a.copy_paste != 0,
