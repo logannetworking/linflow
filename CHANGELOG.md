@@ -8,7 +8,7 @@ All notable changes to linflow. The format follows
 
 ## [Unreleased]
 
-## [1.0.0]
+## [1.0.0] - 2026-12-09
 
 First release.
 
@@ -24,8 +24,10 @@ First release.
   can be linked.
 - KDE Plasma 6 (Wayland) desktop backend.
 - A window with one card per computer (which one is this computer, where the mouse is, and
-  each peer's connection), the group switches in a bottom bar, connection details on demand,
-  and a System/Light/Dark switch in the header.
+  each peer’s connection), linked by a line that shows whether they are connected and
+  whether crossing needs Ctrl; the group switches in a bottom bar, connection details on
+  demand, and a Light/System/Dark switch in the header.
+- The window renders on the CPU by default (about 30 MB); GPU rendering is an advanced setting.
 - Settings window and tray icon, start at login.
 - Arch Linux package, systemd user service, udev rule, ufw and firewalld profiles.
 
