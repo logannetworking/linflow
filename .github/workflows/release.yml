@@ -38,7 +38,9 @@ jobs:
           cp -r packaging/arch/linflow /home/builder/arch
           chown -R builder: /home/builder/arch
           cd /home/builder/arch
-          su builder -c "LINFLOW_SOURCE='git+file://$GITHUB_WORKSPACE#tag=$GITHUB_REF_NAME' makepkg --noconfirm -f"
+          # --nocheck: CI has already run the tests on this commit; check() would compile the
+          # whole workspace a second time in the test profile.
+          su builder -c "LINFLOW_SOURCE='git+file://$GITHUB_WORKSPACE#tag=$GITHUB_REF_NAME' makepkg --noconfirm --nocheck -f"
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/out/"
           cd "$GITHUB_WORKSPACE/out" && sha256sum ./*.pkg.tar.zst > SHA256SUMS
