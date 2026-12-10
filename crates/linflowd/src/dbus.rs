@@ -398,6 +398,14 @@ mod tests {
             .await
             .expect("PropertiesChanged within 5 s");
         assert!(got, "stream ended before the change arrived");
+        // The other properties' signals may still be in flight (holder is emitted first), so
+        // read them from the bus, not from the proxy's cache.
+        let proxy = LinflowProxy::builder(&client)
+            .destination(name.as_str())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .unwrap();
         assert_eq!(proxy.peers().await.unwrap(), st.peers);
         assert_eq!(proxy.arrangement().await.unwrap(), st.arrangement);
         assert_eq!(proxy.device().await.unwrap(), st.device);
