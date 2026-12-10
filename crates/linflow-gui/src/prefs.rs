@@ -47,6 +47,10 @@ pub struct Prefs {
     /// Autostart has been turned on once by default (first launch of an installed copy), so
     /// the user's later choice is never overridden.
     pub autostart_defaulted: bool,
+    /// Render the window on the GPU (OpenGL) instead of the CPU. Off by default: the CPU
+    /// renderer is smooth enough here and avoids loading the GL driver (~80 MB). Read at start;
+    /// `SLINT_BACKEND` overrides it.
+    pub gpu: bool,
 }
 
 impl Default for Prefs {
@@ -55,6 +59,7 @@ impl Default for Prefs {
             theme: Theme::System,
             zoom: 100,
             autostart_defaulted: false,
+            gpu: false,
         }
     }
 }
@@ -113,6 +118,9 @@ mod tests {
         let p: Prefs = serde_json::from_str("{}").unwrap();
         assert_eq!(p.theme, Theme::System);
         assert_eq!(p.zoom, 100);
+        assert!(!p.gpu);
+        let p: Prefs = serde_json::from_str(r#"{"gpu":true}"#).unwrap();
+        assert!(p.gpu);
     }
 
     #[test]

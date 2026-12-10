@@ -16,7 +16,8 @@ futures-util = { version = "0.3", default-features = false }
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-slint = "1.19"
+# The CPU renderer is the default (prefs `gpu`); femtovg (GL) stays available.
+slint = { version = "1.19", features = ["renderer-software", "software-renderer-systemfonts"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -28,8 +29,6 @@ png = { version = "0.18", optional = true }
 
 [features]
 screenshots = [
-    "slint/renderer-software",
-    "slint/software-renderer-systemfonts",
     "dep:i-slint-backend-testing",
     "dep:png",
 ]

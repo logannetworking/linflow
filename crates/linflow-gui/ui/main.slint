@@ -198,34 +198,35 @@ component ThemeSwitch inherits Rectangle {
         padding: (3px * Theme.zoom);
         spacing: (2px * Theme.zoom);
         for item[i] in [
-            { label: "System", icon: Icons.monitor },
-            { label: "Light", icon: Icons.sun },
-            { label: "Dark", icon: Icons.moon },
+            // Shown light, system, dark; `value` is the theme index (0 system, 1 light, 2 dark).
+            { label: "Light", icon: Icons.sun, value: 1 },
+            { label: "System", icon: Icons.monitor, value: 0 },
+            { label: "Dark", icon: Icons.moon, value: 2 },
         ]: Rectangle {
             width: root.words ? (62px * Theme.zoom) : (30px * Theme.zoom);
             horizontal-stretch: 1;
             border-radius: (5px * Theme.zoom);
-            background: root.selected == i ? Theme.surface : seg-touch.has-hover ? Theme.window : transparent;
-            drop-shadow-blur: root.selected == i ? (2px * Theme.zoom) : 0px;
+            background: root.selected == item.value ? Theme.surface : seg-touch.has-hover ? Theme.window : transparent;
+            drop-shadow-blur: root.selected == item.value ? (2px * Theme.zoom) : 0px;
             drop-shadow-color: #00000040;
             accessible-role: tab;
             accessible-label: item.label;
             accessible-checkable: true;
-            accessible-checked: root.selected == i;
-            accessible-action-default => { root.chosen(i); }
+            accessible-checked: root.selected == item.value;
+            accessible-action-default => { root.chosen(item.value); }
             if !root.words: Icon {
                 commands: item.icon;
                 size: 15px;
-                tint: root.selected == i ? Theme.text : Theme.muted;
+                tint: root.selected == item.value ? Theme.text : Theme.muted;
             }
             if root.words: Text {
                 text: item.label;
                 font-size: (12px * Theme.zoom);
-                color: root.selected == i ? Theme.text : Theme.muted;
+                color: root.selected == item.value ? Theme.text : Theme.muted;
             }
             seg-touch := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.chosen(i); }
+                clicked => { root.chosen(item.value); }
             }
         }
     }
@@ -871,6 +872,8 @@ export component MainWindow inherits Window {
     in-out property <bool> details-open;
     callback autostart-toggled(bool);
     in-out property <bool> autostart;
+    in-out property <bool> gpu;
+    callback gpu-toggled(bool);
     callback set-ctrl(bool);
     callback set-kb-link(bool);
     callback restart-daemon();
@@ -1456,6 +1459,20 @@ export component MainWindow inherits Window {
                                     root.set-int("device.device_index",
                                         self.current-index == 0 ? -1 : self.current-index == 7 ? 255 : self.current-index);
                                 }
+                            }
+                        }
+                    }
+
+                    if root.show-advanced: Group {
+                        title: "Rendering";
+                        note: "";
+                        SettingRow {
+                            label: "Use the GPU";
+                            note: "Uses about 80 MB more memory. Applies the next time the app starts.";
+                            last: true;
+                            Switch {
+                                checked <=> root.gpu;
+                                toggled => { root.gpu-toggled(self.checked); }
                             }
                         }
                     }

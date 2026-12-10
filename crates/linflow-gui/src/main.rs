@@ -231,6 +231,22 @@ fn main() -> anyhow::Result<()> {
     }
     let tray_only = std::env::args().skip(1).any(|a| a == "--tray");
 
+    // Renderer from prefs (local policy), unless SLINT_BACKEND says otherwise.
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        let renderer = if Prefs::load().gpu {
+            "femtovg"
+        } else {
+            "software"
+        };
+        if let Err(e) = slint::BackendSelector::new()
+            .backend_name("winit".to_owned())
+            .renderer_name(renderer.to_owned())
+            .select()
+        {
+            warn!("could not select the {renderer} renderer, using Slint's default: {e}");
+        }
+    }
+
     let window = MainWindow::new()?;
     // Wayland compositors find the window's icon and name through the app id, which must
     // match the .desktop file's name (dist/io.github.logannetworking.Linflow.desktop).
@@ -269,6 +285,15 @@ fn main() -> anyhow::Result<()> {
             }
             let mut p = prefs.borrow_mut();
             p.theme = Theme::from_index(i);
+            save(&p);
+        }
+    });
+    window.set_gpu(prefs.borrow().gpu);
+    window.on_gpu_toggled({
+        let prefs = prefs.clone();
+        move |on| {
+            let mut p = prefs.borrow_mut();
+            p.gpu = on;
             save(&p);
         }
     });
