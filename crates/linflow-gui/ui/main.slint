@@ -73,6 +73,8 @@ global Theme {
     out property <color> accent: dark ? #3daee9 : #1d6fb8;
     out property <color> on-accent: dark ? #0d1a26 : #ffffff;
     out property <color> accent-soft: dark ? #1e3a4f : #e3eefa;
+    // Connected (Breeze positive): the link between two connected computers.
+    out property <color> ok: dark ? #3ec46d : #1e8a4a;
     out property <color> danger: dark ? #ed5e68 : #c0392b;
     out property <color> danger-hover: dark ? #f27880 : #a93226;
     out property <color> hover: dark ? #363b41 : #e3e6e9;
@@ -591,7 +593,7 @@ component Link inherits Rectangle {
         width: root.vertical ? root.t : root.run;
         height: root.vertical ? root.run : root.t;
         border-radius: root.t / 2;
-        background: Theme.accent;
+        background: Theme.ok;
     }
     if !root.connected: Rectangle {
         for d in root.dashes: Rectangle {
@@ -611,14 +613,14 @@ component Link inherits Rectangle {
         y: root.vertical ? (root.height - self.height) / 2 : root.height / 2 - self.height - (6px * Theme.zoom);
         border-radius: (4px * Theme.zoom);
         border-width: (1px * Theme.zoom);
-        border-color: root.connected ? Theme.accent : Theme.border;
+        border-color: root.connected ? Theme.ok : Theme.border;
         background: Theme.window;
         ctrl-text := Text {
             text: "CTRL";
             font-size: (9px * Theme.zoom);
             font-weight: 700;
             letter-spacing: (0.2px * Theme.zoom);
-            color: root.connected ? Theme.accent : Theme.muted;
+            color: root.connected ? Theme.ok : Theme.muted;
         }
     }
 }
