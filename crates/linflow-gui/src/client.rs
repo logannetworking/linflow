@@ -82,6 +82,15 @@ pub async fn set_keyboard_link(on: bool) -> Result<(), String> {
         .map_err(user_message)
 }
 
+/// Disable or enable a computer for the group.
+pub async fn set_computer_enabled(host_id: &str, on: bool) -> Result<(), String> {
+    proxy()
+        .await?
+        .set_computer_enabled(host_id, on)
+        .await
+        .map_err(user_message)
+}
+
 /// Remove a computer from the group (§8.8; two-computer groups only).
 pub async fn remove_computer(host_id: &str) -> Result<(), String> {
     proxy()

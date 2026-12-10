@@ -14,6 +14,7 @@ export struct ComputerBox {
     is-us: bool,
     has-mouse: bool,
     online: bool,
+    enabled: bool,
 }
 
 export struct SlotRow {
@@ -140,6 +141,7 @@ component Computer inherits Rectangle {
     // "" = removal offered; otherwise why it isn't (shown greyed in the menu).
     in property <string> remove-blocked;
     callback remove-requested();
+    callback enabled-chosen(bool);
     width: (220px * Theme.zoom);
     height: (118px * Theme.zoom);
     border-radius: (8px * Theme.zoom);
@@ -212,6 +214,14 @@ component Computer inherits Rectangle {
             }
         }
     }
+    // A disabled computer: one click turns it back on.
+    if !data.enabled: Button {
+        x: parent.width - self.width - (10px * Theme.zoom);
+        y: parent.height - self.height - (8px * Theme.zoom);
+        text: "Enable";
+        primary: true;
+        clicked => { root.enabled-chosen(true); }
+    }
     // ⋮ menu, top right.
     more := Rectangle {
         x: parent.width - self.width - (6px * Theme.zoom);
@@ -253,6 +263,22 @@ component Computer inherits Rectangle {
             drop-shadow-color: #00000040;
             VerticalLayout {
                 padding: (4px * Theme.zoom);
+                Rectangle {
+                    height: toggle-item.preferred-height;
+                    border-radius: (5px * Theme.zoom);
+                    background: toggle-touch.has-hover ? Theme.nav-hover : transparent;
+                    toggle-item := HorizontalLayout {
+                        padding: (8px * Theme.zoom);
+                        Text {
+                            text: root.data.enabled ? "Disable (no crossing)" : "Enable";
+                            color: Theme.text;
+                        }
+                    }
+                    toggle-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.enabled-chosen(!root.data.enabled); }
+                    }
+                }
                 Rectangle {
                     height: item.preferred-height;
                     border-radius: (5px * Theme.zoom);
@@ -361,6 +387,7 @@ component ArrangementArea inherits Rectangle {
     in property <string> remove-blocked;
     callback dropped(int, float, float);
     callback remove-requested(ComputerBox);
+    callback enabled-chosen(string, bool);
     property <length> bw: (220px * Theme.zoom);
     property <length> bh: (118px * Theme.zoom);
     property <length> gap: (56px * Theme.zoom);
@@ -401,6 +428,7 @@ component ArrangementArea inherits Rectangle {
         draggable: root.can-rearrange;
         remove-blocked: root.remove-blocked;
         remove-requested => { root.remove-requested(b); }
+        enabled-chosen(on) => { root.enabled-chosen(b.name, on); }
         x: (root.vertical ? root.ox : root.ox + i * (root.bw + root.gap)) + (root.drag-index == i ? root.dx : 0);
         y: (root.vertical ? root.oy + i * (root.bh + root.gap) : root.oy) + (root.drag-index == i ? root.dy : 0);
         opacity: root.drag-index == i ? 0.85 : 1.0;
@@ -595,6 +623,7 @@ export component MainWindow inherits Window {
     in-out property <string> remove-target;
     in-out property <bool> remove-target-is-us;
     callback remove-from-flow(string);
+    callback set-enabled(string, bool);
     // Seconds left in add mode, 0 when off.
     in-out property <int> adding-left;
     // Online computers when add mode started; one more ends the countdown.
@@ -736,6 +765,7 @@ export component MainWindow inherits Window {
                     remove-blocked: root.remove-other != "" ? ""
                         : "Groups of three or more: remove it in Options+.";
                     dropped(i, dx, dy) => { root.box-dropped(i, dx, dy); }
+                    enabled-chosen(name, on) => { root.set-enabled(name, on); }
                     remove-requested(b) => {
                         root.remove-target = b.name;
                         root.remove-target-is-us = b.is-us;

@@ -35,6 +35,11 @@ pub enum Command {
         on: bool,
         reply: oneshot::Sender<Result<(), String>>,
     },
+    SetEnabled {
+        host_id: String,
+        on: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     RemoveComputer {
         host_id: String,
         reply: oneshot::Sender<Result<(), String>>,
@@ -159,6 +164,12 @@ impl Iface {
     async fn set_keyboard_link(&self, on: bool) -> fdo::Result<()> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::SetKeyboardLink { on, reply })?;
+        Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
+    }
+
+    async fn set_computer_enabled(&self, host_id: String, on: bool) -> fdo::Result<()> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::SetEnabled { host_id, on, reply })?;
         Self::wait(answer).await?.map_err(fdo::Error::InvalidArgs)
     }
 

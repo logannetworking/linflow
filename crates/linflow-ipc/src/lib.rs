@@ -332,6 +332,11 @@ pub trait Linflow {
     /// connected peers as an edit of the arrangement (spec §5.6.1 `keyboard_link`).
     fn set_keyboard_link(&self, on: bool) -> zbus::Result<()>;
 
+    /// Disable or enable a computer (this one or another) for the whole Flow group: no
+    /// crossing to or from a disabled one. Pushed to connected peers as an edit of its
+    /// record's `enabled` byte (spec §5.6.1).
+    fn set_computer_enabled(&self, host_id: &str, on: bool) -> zbus::Result<()>;
+
     /// Remove a computer (this one or the other) from a two-computer Flow group: pushes the
     /// spec §8.8 removal form to the other computer if it is connected, and forgets it either
     /// way. Fails with `InvalidArgs` and a readable message for larger groups.

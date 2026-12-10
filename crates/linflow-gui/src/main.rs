@@ -171,6 +171,7 @@ fn apply(w: &MainWindow, v: &View) {
                 is_us: b.is_us,
                 has_mouse: b.has_mouse,
                 online: b.online,
+                enabled: b.enabled,
             })
             .collect(),
     ));
@@ -469,6 +470,23 @@ fn main() -> anyhow::Result<()> {
                         countdown(w.as_weak());
                     }
                     Err(e) => w.set_action_error(format!("Could not start adding: {e}").into()),
+                });
+            });
+        }
+    });
+    window.on_set_enabled({
+        let weak = window.as_weak();
+        let rt = rt.handle().clone();
+        move |host, on| {
+            let host = host.to_string();
+            let weak = weak.clone();
+            rt.spawn(async move {
+                let res = client::set_computer_enabled(&host, on).await;
+                let _ = weak.upgrade_in_event_loop(move |w| match res {
+                    Ok(()) => w.set_action_error("".into()),
+                    Err(e) => w.set_action_error(
+                        format!("Not {}: {e}", if on { "enabled" } else { "disabled" }).into(),
+                    ),
                 });
             });
         }

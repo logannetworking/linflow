@@ -32,6 +32,8 @@ pub struct ComputerBox {
     pub is_us: bool,
     pub has_mouse: bool,
     pub online: bool,
+    /// False when disabled for the group (no crossing to or from it).
+    pub enabled: bool,
 }
 
 /// One row of the slot table.
@@ -308,7 +310,7 @@ impl View {
                 let p = peer(&x.host_id);
                 let online = is_us || p.is_some_and(|p| p.present);
                 let status = match (is_us, has_mouse) {
-                    _ if !x.enabled => "Disabled · no crossing".to_owned(),
+                    _ if !x.enabled => "Disabled".to_owned(),
                     (true, true) => "Mouse here · this computer".to_owned(),
                     (true, false) => "This computer".to_owned(),
                     (false, true) => "Mouse here".to_owned(),
@@ -324,6 +326,7 @@ impl View {
                     is_us,
                     has_mouse,
                     online,
+                    enabled: x.enabled,
                 }
             })
             .collect();
@@ -684,7 +687,7 @@ mod tests {
         let mut s = configured("linux-a");
         s.arrangement.slots[0].enabled = false; // peer-b
         let v = View::from_status(Some(&s));
-        assert_eq!(v.boxes[0].status, "Disabled · no crossing");
+        assert_eq!(v.boxes[0].status, "Disabled");
     }
 
     #[test]

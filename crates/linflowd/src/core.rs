@@ -773,6 +773,22 @@ impl Core {
         Ok(out)
     }
 
+    /// Disable or enable `host` (this computer or a peer) for the whole group: pushed as an
+    /// arrangement edit that changes only that record's `enabled` byte (see
+    /// [`Arrangement::with_enabled`]).
+    pub fn set_enabled(&mut self, host: &str, on: bool) -> Result<Vec<Action>, String> {
+        let a = self
+            .state
+            .arrangement()
+            .ok_or("no arrangement received yet")?;
+        if a.locate(host).index().is_none() {
+            return Err(format!("{host} is not in the arrangement"));
+        }
+        let next = a.with_enabled(host, on).ok_or("already set that way")?;
+        info!(%host, on, counter = next.counter, "pushing enabled (§5.6.1 [OPEN])");
+        self.push_edit(next)
+    }
+
     /// Store `next` and push it to every connected peer.
     fn push_edit(&mut self, next: Arrangement) -> Result<Vec<Action>, String> {
         let mut hosts: Vec<String> = self
@@ -1205,6 +1221,29 @@ mod tests {
             assert!(!c.configured());
             assert!(c.state.removed_by.contains("hostA"));
         }
+    }
+
+    #[test]
+    fn set_enabled_flips_one_byte_and_pushes() {
+        let (mut c, _) = added_and_connected();
+        c.on_settings("hostA", &settings("present"));
+        let before = c.state.arrangement().unwrap();
+        let acts = c.set_enabled("hostA", false).unwrap();
+        let Some(Action::PushSettings { arrangement, .. }) = acts
+            .iter()
+            .find(|x| matches!(x, Action::PushSettings { host, .. } if host == "hostA"))
+        else {
+            panic!("no push")
+        };
+        assert!(arrangement.is_disabled("hostA"));
+        assert_eq!(arrangement.counter, before.counter + 1);
+        let mut back = arrangement.clone();
+        back.slots[1].enabled = 1;
+        back.counter = before.counter;
+        assert_eq!(back, before, "only the enabled byte and the counter change");
+        assert!(c.set_enabled("hostA", false).is_err());
+        assert!(c.set_enabled("hostZ", false).is_err());
+        assert!(c.set_enabled("hostL", false).is_ok());
     }
 
     /// Offline: nothing to push to; forgotten locally (§8.7).

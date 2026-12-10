@@ -885,6 +885,18 @@ impl Daemon {
                 };
                 let _ = reply.send(answer);
             }
+            dbus::Command::SetEnabled { host_id, on, reply } => {
+                let answer = match self.core.set_enabled(&host_id, on) {
+                    Ok(acts) => {
+                        self.capture_until = Some(Instant::now() + CAPTURE_WINDOW);
+                        self.exec(acts).await;
+                        self.publish();
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(answer);
+            }
             dbus::Command::RemoveComputer { host_id, reply } => {
                 let answer = match self.core.remove_computer(&host_id) {
                     Ok(mut acts) => {

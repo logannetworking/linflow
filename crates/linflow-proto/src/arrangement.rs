@@ -342,6 +342,21 @@ impl Arrangement {
         Some(next)
     }
 
+    /// `host_id`'s record with `enabled` set to `on`, counter + 1: the only change a native
+    /// peer's "disable"/"enable" was seen to make (live 2026-12-09, local finding; `enabled`
+    /// is §5.6.1 [OPEN]). `None` if `host_id` is not named or already set that way.
+    pub fn with_enabled(&self, host_id: &str, on: bool) -> Option<Self> {
+        let i = self.locate(host_id).index()?;
+        let flag = u8::from(on);
+        if self.slots.get(i)?.enabled == flag {
+            return None;
+        }
+        let mut next = self.clone();
+        next.slots.get_mut(i)?.enabled = flag;
+        next.counter = self.counter.wrapping_add(1);
+        Some(next)
+    }
+
     /// Host ids of the named records, in record order (`--remove-from-flow` and empty excluded).
     pub fn named_hosts(&self) -> Vec<&str> {
         self.slots
