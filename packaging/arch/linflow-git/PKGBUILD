@@ -39,7 +39,8 @@ pkgver() {
 prepare() {
   cd linflow
   export RUSTUP_TOOLCHAIN=stable
-  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  # Every platform: cargo-about (build) reads the full dependency graph, offline.
+  cargo fetch --locked
 }
 
 build() {
