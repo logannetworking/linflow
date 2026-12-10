@@ -488,7 +488,7 @@ impl View {
 /// gap).
 pub const BOX_W: f32 = 200.0;
 pub const BOX_H: f32 = 112.0;
-pub const BOX_GAP: f32 = 12.0;
+pub const BOX_GAP: f32 = 40.0;
 
 /// Where boxes end up after the box at `index` is dropped `(dx, dy)` (100 %-zoom px) from its
 /// place: the axis along which the boxes are spread more (relative to box size) becomes the

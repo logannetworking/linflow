@@ -571,6 +571,57 @@ component AddCard inherits Rectangle {
     }
 }
 
+// The link between two neighbouring cards: solid accent when both are connected, dashed
+// grey otherwise, with a CTRL badge when crossing needs Ctrl. Sized to the gap.
+component Link inherits Rectangle {
+    in property <bool> vertical;
+    in property <bool> connected;
+    in property <bool> ctrl;
+    property <length> t: (2px * Theme.zoom);
+    property <length> inset: (4px * Theme.zoom);
+    property <length> run: (root.vertical ? root.height : root.width) - 2 * root.inset;
+    property <length> dash: (4px * Theme.zoom);
+    property <int> dashes: floor((root.run + root.dash) / (2 * root.dash));
+    accessible-role: text;
+    accessible-label: (root.connected ? "Connected" : "Not connected") + (root.ctrl ? ", hold Ctrl to cross" : "");
+    if root.connected: Rectangle {
+        x: root.vertical ? (parent.width - root.t) / 2 : root.inset;
+        y: root.vertical ? root.inset : (parent.height - root.t) / 2;
+        width: root.vertical ? root.t : root.run;
+        height: root.vertical ? root.run : root.t;
+        border-radius: root.t / 2;
+        background: Theme.accent;
+    }
+    if !root.connected: Rectangle {
+        for d in root.dashes: Rectangle {
+            x: root.vertical ? (root.width - root.t) / 2 : root.inset + d * 2 * root.dash;
+            y: root.vertical ? root.inset + d * 2 * root.dash : (root.height - root.t) / 2;
+            width: root.vertical ? root.t : root.dash;
+            height: root.vertical ? root.dash : root.t;
+            border-radius: root.t / 2;
+            background: Theme.muted;
+        }
+    }
+    // Beside the line (above it, or right of it when stacked) so the link stays visible.
+    if root.ctrl: Rectangle {
+        width: ctrl-text.preferred-width + (6px * Theme.zoom);
+        height: (15px * Theme.zoom);
+        x: root.vertical ? root.width / 2 + (6px * Theme.zoom) : (root.width - self.width) / 2;
+        y: root.vertical ? (root.height - self.height) / 2 : root.height / 2 - self.height - (6px * Theme.zoom);
+        border-radius: (4px * Theme.zoom);
+        border-width: (1px * Theme.zoom);
+        border-color: root.connected ? Theme.accent : Theme.border;
+        background: Theme.window;
+        ctrl-text := Text {
+            text: "CTRL";
+            font-size: (9px * Theme.zoom);
+            font-weight: 700;
+            letter-spacing: (0.2px * Theme.zoom);
+            color: root.connected ? Theme.accent : Theme.muted;
+        }
+    }
+}
+
 // Cards placed by layout (§5.6.2: index 0 = left/top), with an add card after them while
 // adding. A card can be dragged anywhere; where it lands decides layout and order
 // (src/view.rs `rearranged`; BOX_W, BOX_H and BOX_GAP there must match here).
@@ -578,6 +629,7 @@ component ArrangementArea inherits Rectangle {
     in property <[ComputerBox]> boxes;
     in property <bool> vertical;
     in property <bool> can-rearrange;
+    in property <bool> ctrl-required;
     in property <string> remove-blocked;
     in property <int> adding-left;
     in property <bool> add-failed;
@@ -589,7 +641,7 @@ component ArrangementArea inherits Rectangle {
     callback add-cancel();
     property <length> bw: (200px * Theme.zoom);
     property <length> bh: (112px * Theme.zoom);
-    property <length> gap: (12px * Theme.zoom);
+    property <length> gap: (40px * Theme.zoom);
     property <bool> extra: root.adding-left > 0 || root.add-failed;
     property <int> n: boxes.length + (root.extra ? 1 : 0);
     property <length> total-w: vertical ? bw : n * bw + (n - 1) * gap;
@@ -600,6 +652,16 @@ component ArrangementArea inherits Rectangle {
     property <length> dy;
     height: root.total-h;
 
+    for b[i] in root.boxes: Link {
+        visible: i > 0 && root.drag-index < 0;
+        vertical: root.vertical;
+        connected: b.online && root.boxes[i - 1].online;
+        ctrl: root.ctrl-required;
+        x: root.vertical ? root.ox : root.ox + i * (root.bw + root.gap) - root.gap;
+        y: root.vertical ? i * (root.bh + root.gap) - root.gap : 0;
+        width: root.vertical ? root.bw : root.gap;
+        height: root.vertical ? root.gap : root.bh;
+    }
     for b[i] in root.boxes: Computer {
         data: b;
         draggable: root.can-rearrange;
@@ -971,6 +1033,7 @@ export component MainWindow inherits Window {
                     boxes: root.boxes;
                     vertical: root.vertical;
                     can-rearrange: root.can-rearrange;
+                    ctrl-required: root.ctrl-required;
                     adding-left: root.adding-left;
                     add-failed: root.add-failed;
                     remove-blocked: root.remove-other != "" ? ""
