@@ -42,6 +42,11 @@ async fn proxy() -> Result<LinflowProxy<'static>, String> {
 fn user_message(e: zbus::Error) -> String {
     match e {
         zbus::Error::MethodError(_, Some(msg), _) => msg,
+        // Standard errors (InvalidArgs, Failed, ...): the text only, not the D-Bus name.
+        zbus::Error::FDO(e) => {
+            use zbus::DBusError as _;
+            e.description().map_or_else(|| e.to_string(), str::to_owned)
+        }
         other => other.to_string(),
     }
 }

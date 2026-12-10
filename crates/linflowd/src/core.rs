@@ -808,7 +808,9 @@ impl Core {
             .collect();
         hosts.sort();
         if hosts.is_empty() {
-            return Err("no connected computer to send the change to".to_owned());
+            return Err(
+                "the other computer isn’t connected. Try again once it’s on and online".to_owned(),
+            );
         }
         self.state.set_arrangement(&next);
         let mut out = vec![Action::ArrangementChanged, Action::Persist];
