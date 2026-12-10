@@ -2801,8 +2801,10 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "futures-util",
+ "i-slint-backend-testing",
  "ksni",
  "linflow-ipc",
+ "png",
  "serde",
  "serde_json",
  "slint",

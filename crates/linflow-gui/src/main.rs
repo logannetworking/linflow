@@ -11,6 +11,8 @@
 mod autostart;
 mod client;
 mod prefs;
+#[cfg(feature = "screenshots")]
+mod screenshots;
 mod service;
 mod settings_view;
 mod tray;
@@ -216,6 +218,10 @@ fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_target(false)
         .init();
+    #[cfg(feature = "screenshots")]
+    if let Some(dir) = screenshots::requested() {
+        return screenshots::run(&dir);
+    }
     let tray_only = std::env::args().skip(1).any(|a| a == "--tray");
 
     let window = MainWindow::new()?;

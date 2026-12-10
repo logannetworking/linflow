@@ -22,6 +22,18 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
 
+# Development only: `--screenshots DIR` renders the window offscreen in fixed states.
+i-slint-backend-testing = { version = "=1.19.1", optional = true }
+png = { version = "0.18", optional = true }
+
+[features]
+screenshots = [
+    "slint/renderer-software",
+    "slint/software-renderer-systemfonts",
+    "dep:i-slint-backend-testing",
+    "dep:png",
+]
+
 [build-dependencies]
 slint-build = "1.19"
 
