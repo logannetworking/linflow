@@ -1302,6 +1302,9 @@ impl Daemon {
 
     async fn on_device_ready(&mut self, f: Found) -> anyhow::Result<()> {
         self.watch_link(&f.node, f.device_index);
+        if let (Some(k), Some(p)) = (&self.desktop, crate::desktop::hidraw_product(&f.node)) {
+            k.set_receiver_product(p);
+        }
         let fresh = std::iter::once(&f.key)
             .chain(f.alt_keys.iter())
             .find(|k| k.identity == self.key.identity)

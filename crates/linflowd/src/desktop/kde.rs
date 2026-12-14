@@ -3,6 +3,7 @@
 //! KDE Plasma (Wayland) backend: KWin script + evdev + uinput. Local integration only; nothing
 //! here is protocol.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -55,6 +56,8 @@ struct Shared {
     /// Incremented on every cursor report, so placement can wait for fresh feedback.
     cursor_seq: u64,
     screens: Screens,
+    /// USB product id of the receiver the shared device is on, once found.
+    receiver_product: Option<u16>,
 }
 
 struct Svc {
@@ -151,6 +154,7 @@ pub struct Kde {
     place_tx: mpsc::UnboundedSender<(Edge, f32)>,
     keyboards: Arc<Mutex<Vec<evdev::Device>>>,
     conn: zbus::Connection,
+    shared: Arc<Mutex<Shared>>,
 }
 
 impl std::fmt::Debug for Kde {
@@ -192,6 +196,7 @@ impl Kde {
             place_tx,
             keyboards,
             conn,
+            shared,
         })
     }
 }
@@ -214,6 +219,12 @@ impl Desktop for Kde {
             }
         }
         readable.then_some(false)
+    }
+
+    fn set_receiver_product(&self, product: u16) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.receiver_product = Some(product);
+        }
     }
 
     /// Best-effort unload of the KWin script on shutdown.
@@ -292,29 +303,15 @@ fn open_keyboards() -> Vec<evdev::Device> {
         .collect()
 }
 
-/// Find the shared mouse's evdev node: Logitech vendor, product id = wpid (logitech-dj child).
-fn find_mouse(wpid: u16) -> Option<evdev::Device> {
-    let mut fallback = None;
-    for (path, d) in evdev::enumerate() {
-        let id = d.input_id();
-        let rel = d
-            .supported_relative_axes()
-            .is_some_and(|r| r.contains(RelativeAxisCode::REL_X));
-        if id.vendor() != 0x046d || !rel {
-            continue;
-        }
-        if id.product() == wpid {
-            info!(path = %path.display(), name = d.name().unwrap_or("?"), "shared mouse input node");
-            return Some(d);
-        }
-        if fallback.is_none() {
-            fallback = Some((path, d));
-        }
-    }
-    fallback.map(|(p, d)| {
-        warn!(path = %p.display(), "no evdev node with product = wpid; using first Logitech pointer");
-        d
-    })
+/// Whether an evdev node may carry the shared mouse (local policy): Logitech vendor, relative
+/// motion, and product = `wpid` (a per-device node, or Bluetooth) or = the receiver's product
+/// (receivers that do not split per-device nodes, e.g. Bolt). A virtual node that re-emits the
+/// receiver, from another tool that grabs it, matches too, which is the point. Until the
+/// receiver is known, any Logitech pointer qualifies, so arrival can still trigger binding.
+fn is_mouse_node(id: &evdev::InputId, rel_x: bool, wpid: u16, receiver: Option<u16>) -> bool {
+    id.vendor() == 0x046d
+        && rel_x
+        && (id.product() == wpid || receiver.is_none_or(|r| id.product() == r))
 }
 
 struct EdgeState {
@@ -326,90 +323,126 @@ fn idx(e: Edge) -> usize {
     e as usize
 }
 
+/// Watch every node that may carry the shared mouse, and pick up nodes that appear later: other
+/// tools can grab the real node and re-emit it on a virtual one at any time.
 async fn mouse_task(
     cfg: FlowConfig,
     wpid: u16,
     shared: Arc<Mutex<Shared>>,
     events: mpsc::UnboundedSender<DesktopEvent>,
 ) {
+    let watched: Arc<Mutex<HashSet<PathBuf>>> = Arc::default();
     loop {
-        let Some(dev) = find_mouse(wpid) else {
-            debug!("shared mouse input node not present; retrying");
-            tokio::time::sleep(Duration::from_secs(5)).await;
+        let receiver = shared.lock().ok().and_then(|s| s.receiver_product);
+        for (path, d) in evdev::enumerate() {
+            let rel_x = d
+                .supported_relative_axes()
+                .is_some_and(|r| r.contains(RelativeAxisCode::REL_X));
+            if !is_mouse_node(&d.input_id(), rel_x, wpid, receiver) {
+                continue;
+            }
+            if !watched.lock().is_ok_and(|mut w| w.insert(path.clone())) {
+                continue;
+            }
+            info!(path = %path.display(), name = d.name().unwrap_or("?"), "watching mouse input node");
+            let (cfg, shared, events, watched) =
+                (cfg.clone(), shared.clone(), events.clone(), watched.clone());
+            tokio::spawn(async move {
+                mouse_reader(cfg, wpid, d, shared, events).await;
+                debug!(path = %path.display(), "stopped watching mouse input node");
+                if let Ok(mut w) = watched.lock() {
+                    w.remove(&path);
+                }
+            });
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// Edge pressure on one node. Each node keeps its own pressure; if two nodes carry the same
+/// motion, the flow debounce absorbs the second hit.
+async fn mouse_reader(
+    cfg: FlowConfig,
+    wpid: u16,
+    dev: evdev::Device,
+    shared: Arc<Mutex<Shared>>,
+    events: mpsc::UnboundedSender<DesktopEvent>,
+) {
+    let id = dev.input_id();
+    let mut stream = match dev.into_event_stream() {
+        Ok(s) => s,
+        Err(e) => {
+            warn!("evdev stream: {e}");
+            return;
+        }
+    };
+    let mut st = EdgeState {
+        pressure: [0; 4],
+        armed: [true; 4],
+    };
+    let mut last_activity = Instant::now() - Duration::from_secs(10);
+    loop {
+        let ev = match stream.next_event().await {
+            Ok(ev) => ev,
+            Err(e) => {
+                debug!("evdev read: {e}");
+                return;
+            }
+        };
+        let (dx, dy) = match ev.destructure() {
+            EventSummary::RelativeAxis(_, RelativeAxisCode::REL_X, v) => (v, 0),
+            EventSummary::RelativeAxis(_, RelativeAxisCode::REL_Y, v) => (0, v),
+            _ => continue,
+        };
+        let (cursor, screens, receiver) = match shared.lock() {
+            Ok(s) => (s.cursor, s.screens.clone(), s.receiver_product),
+            Err(_) => continue,
+        };
+        // Watched before the receiver was known, and it is not on it: another mouse.
+        if !is_mouse_node(&id, true, wpid, receiver) {
+            return;
+        }
+        if last_activity.elapsed() > Duration::from_millis(500) {
+            last_activity = Instant::now();
+            let _ = events.send(DesktopEvent::LocalActivity);
+        }
+        let (Some((x, y)), Some(bbox)) = (cursor, screens.bbox()) else {
             continue;
         };
-        let mut stream = match dev.into_event_stream() {
-            Ok(s) => s,
-            Err(e) => {
-                warn!("evdev stream: {e}");
-                tokio::time::sleep(Duration::from_secs(5)).await;
+        // Re-arm edges the pointer has moved away from (§6.8 no bounce-back).
+        for e in Edge::ALL {
+            let dist = match e {
+                Edge::Left => x - bbox.x,
+                Edge::Right => bbox.x + bbox.w - 1 - x,
+                Edge::Top => y - bbox.y,
+                Edge::Bottom => bbox.y + bbox.h - 1 - y,
+            };
+            if dist >= cfg.rearm_px {
+                st.armed[idx(e)] = true;
+            }
+        }
+        let pushes = [
+            (Edge::Left, -dx),
+            (Edge::Right, dx),
+            (Edge::Top, -dy),
+            (Edge::Bottom, dy),
+        ];
+        for (e, push) in pushes {
+            if push == 0 {
                 continue;
             }
-        };
-        let mut st = EdgeState {
-            pressure: [0; 4],
-            armed: [true; 4],
-        };
-        let mut last_activity = Instant::now() - Duration::from_secs(10);
-        loop {
-            let ev = match stream.next_event().await {
-                Ok(ev) => ev,
-                Err(e) => {
-                    warn!("evdev read: {e}; reopening");
-                    break;
-                }
-            };
-            let (dx, dy) = match ev.destructure() {
-                EventSummary::RelativeAxis(_, RelativeAxisCode::REL_X, v) => (v, 0),
-                EventSummary::RelativeAxis(_, RelativeAxisCode::REL_Y, v) => (0, v),
-                _ => continue,
-            };
-            if last_activity.elapsed() > Duration::from_millis(500) {
-                last_activity = Instant::now();
-                let _ = events.send(DesktopEvent::LocalActivity);
-            }
-            let (cursor, screens) = match shared.lock() {
-                Ok(s) => (s.cursor, s.screens.clone()),
-                Err(_) => continue,
-            };
-            let (Some((x, y)), Some(bbox)) = (cursor, screens.bbox()) else {
-                continue;
-            };
-            // Re-arm edges the pointer has moved away from (§6.8 no bounce-back).
-            for e in Edge::ALL {
-                let dist = match e {
-                    Edge::Left => x - bbox.x,
-                    Edge::Right => bbox.x + bbox.w - 1 - x,
-                    Edge::Top => y - bbox.y,
-                    Edge::Bottom => bbox.y + bbox.h - 1 - y,
-                };
-                if dist >= cfg.rearm_px {
-                    st.armed[idx(e)] = true;
-                }
-            }
-            let pushes = [
-                (Edge::Left, -dx),
-                (Edge::Right, dx),
-                (Edge::Top, -dy),
-                (Edge::Bottom, dy),
-            ];
-            for (e, push) in pushes {
-                if push == 0 {
-                    continue;
-                }
-                let i = idx(e);
-                if push > 0 && st.armed[i] && screens.on_outer_edge(x, y, e) {
-                    st.pressure[i] += push;
-                    if st.pressure[i] >= cfg.edge_pressure {
-                        st.pressure[i] = 0;
-                        st.armed[i] = false;
-                        if let Some(position) = screens.normalize(x, y, e) {
-                            let _ = events.send(DesktopEvent::EdgeHit { edge: e, position });
-                        }
-                    }
-                } else {
+            let i = idx(e);
+            if push > 0 && st.armed[i] && screens.on_outer_edge(x, y, e) {
+                st.pressure[i] += push;
+                if st.pressure[i] >= cfg.edge_pressure {
                     st.pressure[i] = 0;
+                    st.armed[i] = false;
+                    if let Some(position) = screens.normalize(x, y, e) {
+                        let _ = events.send(DesktopEvent::EdgeHit { edge: e, position });
+                    }
                 }
+            } else {
+                st.pressure[i] = 0;
             }
         }
     }
@@ -532,5 +565,30 @@ async fn keyboard_task(events: mpsc::UnboundedSender<DesktopEvent>) {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod mouse_node_tests {
+    use super::*;
+    use evdev::{BusType, InputId};
+
+    fn id(vendor: u16, product: u16) -> InputId {
+        InputId::new(BusType::BUS_USB, vendor, product, 0)
+    }
+
+    #[test]
+    fn mouse_nodes_follow_wpid_and_receiver() {
+        let (wpid, bolt, other) = (0xb034, 0xc548, 0x0af7);
+        // Per-device node or Bluetooth: always.
+        assert!(is_mouse_node(&id(0x046d, wpid), true, wpid, Some(bolt)));
+        // Bolt receiver node, and a virtual node re-emitting it (another tool's grab).
+        assert!(is_mouse_node(&id(0x046d, bolt), true, wpid, Some(bolt)));
+        // Another Logitech mouse on its own receiver: only before the receiver is known.
+        assert!(!is_mouse_node(&id(0x046d, other), true, wpid, Some(bolt)));
+        assert!(is_mouse_node(&id(0x046d, other), true, wpid, None));
+        // Not Logitech, or no relative motion (our own uinput pointer has vendor 0).
+        assert!(!is_mouse_node(&id(0, 0), true, wpid, None));
+        assert!(!is_mouse_node(&id(0x046d, bolt), false, wpid, Some(bolt)));
     }
 }
