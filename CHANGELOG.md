@@ -8,6 +8,17 @@ All notable changes to linflow. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-14
+
+### Fixed
+
+- KDE: the mouse did not cross to another computer when another tool (for example OpenLogi)
+  took over the receiver's mouse input and re-sent it through a virtual mouse.
+
+### Changed
+
+- Updated `owned_ttf_parser` to 0.25.3 (0.25.1 was yanked) and `ab_glyph` to 0.2.33 to match.
+
 ## [1.0.0] - 2026-12-09
 
 First release.
@@ -31,5 +42,6 @@ First release.
 - Settings window and tray icon, start at login.
 - Arch Linux package, systemd user service, udev rule, ufw and firewalld profiles.
 
-[Unreleased]: https://github.com/logannetworking/linflow/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/logannetworking/linflow/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/logannetworking/linflow/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/logannetworking/linflow/releases/tag/v1.0.0
